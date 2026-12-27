@@ -1,6 +1,6 @@
 import { createMaicraft } from './maicraft.mjs'
 import { openSession } from './session.mjs'
-import { clean } from './text.mjs'
+import { clean, MUTED } from './text.mjs'
 
 // 她在 Minecraft 里动手的那一面。直播会话只管说话，一个工具也没有；
 // 这里另开一条同样封好的会话，只给 MaiCraft 的几个工具。两边只传文字：
@@ -467,7 +467,7 @@ export function createGame(ctx, { url = 'http://127.0.0.1:8766/mcp', dir, blocke
     async type(text) {
       text = String(text ?? '').trim()
       if (!text) return '没发出去：没写要说什么。'
-      if (phase === 'held') return '没发出去：主人按了闭嘴。'
+      if (phase === 'held') return '没发出去：' + MUTED
       let taken = false // 游戏收下了
       try {
         const { ok, data, error: refused } = await mod.call('execute', { goal: { ability: 'maicraft:chat', purpose: '在公屏说话', parameters: { message: text } } })
