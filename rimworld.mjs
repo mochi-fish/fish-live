@@ -48,8 +48,9 @@ const TOOLS = [
 const SHOWN = new Set(['place_blueprint', 'designate', 'create_zone', 'give_order', 'move_pawn'])
 // 游戏的报错窗口、ClaudeBridge 自己的记录窗口：对玩没用，又挡着画面
 const CLUTTER = /(?:^|\.)(?:EditWindow_Log|Window_AiLog)$/
-// 底栏打开的面板（任务、研究、选中一样东西时的那块），占着左下角一大片
-const PANEL = /(?:^|\.)MainTabWindow_\w+$/
+// 底栏打开的面板（任务、研究、选中一样东西时的那块），占着左下角一大片。
+// 只认游戏自带的：小地图模组也用 MainTabWindow，一直开着，对它说关，关掉的是别的面板
+const PANEL = /^RimWorld\.MainTabWindow_\w+$/
 // 找也找不到、调也调不了的：时间归 pass_time 管；存档归下面几个管；改设置、作弊、退游戏不该在直播里做；宏会绕过这里
 const DENY = /^(?:play_|set_time$|get_events$|save_game$|load_game$|list_saves$|manage_save$|go_to_main_menu$|quit_game$|quick_start_game$|set_option$|open_mod_settings$|[gs]et_mod_settings?$|set_storyteller$|get_log$|macro_|combat_test_|spawn_thing$|trigger_incident$|heal_pawn$|set_need$|give_quest$|destroy_things$|screenshot$|focus_camera$)/
 
