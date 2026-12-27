@@ -240,6 +240,13 @@ export function createVoice({ tts, emit, lost = () => {}, keep = () => {}, gapMs
       if (playing) { drop(playing); playing = undefined; endedAt = now() }
       emit('stop', {})
     },
+    /** 有更要紧的要说：排着的里面没那么急的不念了，返回它们的文字。正在念的那句让它念完 */
+    cut(priority) {
+      const gone = queue.filter(l => l.priority < priority)
+      queue = queue.filter(l => l.priority >= priority)
+      gone.forEach(drop)
+      return gone.map(l => l.text)
+    },
     /** 只留这一次回复的，别的都不念了。正在念的那句让它念完 */
     only(reply) {
       const others = queue.filter(l => l.reply !== reply)

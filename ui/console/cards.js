@@ -64,6 +64,7 @@ export const CARDS = {
   silence: e => e.text ? note(e, 'bad', `B 站没禁言 ${e.user}：${e.text}`) : note(e, 'mark', `B 站也禁言了 ${e.user}，到这场结束`),
   leave: e => note(e, 'mark', '她决定下播：' + e.text),
   lost: e => note(e, 'bad', '没念成：' + (e.text ?? '')),
+  cut: e => note(e, '', '给更要紧的让路，没念：' + e.text),
   blocked: e => note(e, 'bad', '有一句碰到敏感词，没念'),
   fail: e => note(e, 'bad', '这一轮没答完：' + e.text),
   crowd: e => note(e, '', [e.enters && `进房 ${e.enters} 人`, e.likes && `点赞 ${e.likes} 次`].filter(Boolean).join('，')),

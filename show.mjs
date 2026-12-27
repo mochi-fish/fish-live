@@ -136,6 +136,8 @@ export function createShow(ctx, config, directory, { open = openSession, openGam
   let session, director, voice, timer, demo
   let turn = 0
   let unheard = [] // 没念成的话，下次递话时告诉她
+  let cutOff = [] // 给更要紧的让路，没念的，下次递话时告诉她
+  let stale // 出要紧事时正在想的那一轮，后面写的也不念
   let aside = [] // 主人直接让她念的，下次递话时告诉她
   let wrap // 准备下播：{ turn }，turn 是她道别的那一轮
   let leaving // 她自己要下播：{ turn, reply, at }，这次回复念完就收
@@ -157,7 +159,7 @@ export function createShow(ctx, config, directory, { open = openSession, openGam
     ...c[kind], blocked, dir: join(directory, 'workspace'),
     async open(...args) { const s = await openGame(...args); trace.watch(s.id, 'game'); return s },
     on: {
-      note(text, talk, from) { if (phase === 'live') { record({ type: 'game', text }); director.note(text, talk, from) } },
+      note(text, talk, from) { if (phase === 'live') { record({ type: 'game', text }); director.note(text, talk, from); if (talk && from === 'event') hurry() } },
       chat: ({ user, text }) => take({ kind: 'mc', user, text }),
       fact(entry) { if (phase === 'live') record(entry) },
       leak: leaked,
@@ -174,11 +176,23 @@ export function createShow(ctx, config, directory, { open = openSession, openGam
   }
   const broadcast = (type, data) => { for (const s of stages) s.send(type, data) }
 
+  function skip(lines) {
+    for (const text of lines) record({ type: 'cut', text })
+    cutOff = [...cutOff, ...lines].slice(-5)
+  }
+  /** 游戏里出了要紧事：排着的、正在想的游戏闲话都不念了 */
+  function hurry() {
+    if (thinking?.priority === 0) stale = thinking.turn
+    skip(voice.cut(1))
+  }
+
   /** 她这一次开口：切句、挡敏感词、排队。[游戏：…] 总不念；另开的会话没有工具，靠它派活 */
   function speaker(priority, reply, max = c.maxReply ?? (desk ? 600 : 150)) {
     return splitter({ min: c.minSentence, max }, (sentence, marks) => {
       if (marks.includes(NEXT) && jumped !== reply) { jumped = reply; enter(rundown.next(), 'her') }
       if (blocked(sentence)) return record({ type: 'blocked' })
+      if (reply === stale) return skip([sentence])
+      if (priority > 0) skip(voice.cut(1)) // 回观众的话不等游戏闲话念完
       voice.add(sentence, priority, marks.filter(m => m === '平常' || model?.cues.includes(m)), reply)
     }, text => { if (!attached && phase === 'live' && game.order(text)) record({ type: 'order', text }) })
   }
@@ -189,6 +203,10 @@ export function createShow(ctx, config, directory, { open = openSession, openGam
     if (unheard.length) {
       text = `【导播】语音出了错，你这几句观众没听到：${unheard.map(s => JSON.stringify(s)).join('、')}。还值得说就再说一遍。\n` + text
       unheard = []
+    }
+    if (cutOff.length) {
+      text = `【导播】有更要紧的先说，你这几句没念，观众没听到：${cutOff.map(s => JSON.stringify(s)).join('、')}。不用专门补。\n` + text
+      cutOff = []
     }
     if (aside.length) {
       text = `【导播】刚才主人让你直接念了：${aside.map(s => JSON.stringify(s)).join('、')}。观众已经听到了，别重复。\n` + text
@@ -455,6 +473,8 @@ export function createShow(ctx, config, directory, { open = openSession, openGam
     error = undefined
     recent = []
     unheard = []
+    cutOff = []
+    stale = undefined
     aside = []
     wrap = undefined
     leaving = undefined
