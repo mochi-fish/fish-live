@@ -339,7 +339,7 @@ minecraft:
 - 镜头自动移动和缩放：她动手时刚好装下这一轮要盖的地方；袭击拉远，有人死伤推近；时间在走又没事时，在工地和小人之间轮着看，打仗就框住被征召的人。画面差不多就不动。想自己掌镜，写 `rimworld: { camera: false }`；快慢远近的键见 `rimcam.mjs` 的 `CAMERA`，写在 `camera` 下面。
   ClaudeBridge 0.15.1 原样的 `focus_camera` 只会移动，远近会被改回去；要缩放得把它改成调 `CameraDriver.PanToMapLocAndSize`。没改也能用，只是远近不变。
 - 有些模组的东西在设置里关了，人看不到，她用工具还是能造。不想上直播的，把英文名写进 `rimworld: { ban: [名字] }`，带着它的命令发不出去。
-- 调试日志、ClaudeBridge 的记录窗口会自动关掉，免得挡画面。
+- 调试日志、ClaudeBridge 的记录窗口会自动关掉；底栏的面板（任务、研究这些）开着 20 秒没人管也会关，免得挡画面。关面板要用我们改过的 ClaudeBridge，原版不肯关。
 - 没有公屏，`mc_chat` 用不了。
 - 打仗主要靠 ClaudeBridge 自带的战斗 AI，守不住的时候也有。
 

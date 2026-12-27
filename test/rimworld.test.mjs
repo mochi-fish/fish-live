@@ -184,6 +184,25 @@ test('叫时间走还没回话：再叫不重复发；这时收播重开，旧�
   assert.equal(game.state().goals, 1)
 })
 
+test('面板开着没人管，过一阵替她关掉；旧的 ClaudeBridge 不肯关就不再试', async t => {
+  const { mod, b } = await playing(t, { panelMs: 60 })
+  await until(() => b.said.length === 1, '第一轮')
+  mod.windows = ['Verse.Dialog_MessageBox', 'RimWorld.MainTabWindow_Quests']
+  await b.use('pass_time', { hours: 2 })
+  b.end()
+  await delay(30)
+  assert.equal(mod.windows.length, 2) // 刚打开的不急着关
+  await until(() => mod.windows.length === 1, '开久了关掉')
+  assert.deepEqual(mod.windows, ['Verse.Dialog_MessageBox'])
+  mod.oldBridge = true
+  mod.windows.push('RimWorld.MainTabWindow_Quests')
+  const tries = () => mod.calls.filter(c => c.name === 'close_dialog').length
+  const before = tries()
+  await until(() => tries() > before, '试一次')
+  await delay(120)
+  assert.equal(tries(), before + 1)
+})
+
 test('镜头跟着命令和要紧的事走；挡画面的窗口自己关掉，别的窗口不动', async t => {
   const { mod, b } = await playing(t)
   const camera = () => mod.calls.filter(c => c.name === 'focus_camera').map(c => c.args)
