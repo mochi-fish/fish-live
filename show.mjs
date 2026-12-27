@@ -520,7 +520,7 @@ export function createShow(ctx, config, directory, { open = openSession, openGam
       keep(line) { archive.keep(line.id, Buffer.concat(line.chunks), line.rate).catch(() => { error = '录音写不进盘。' }) },
     })
     // 舞台页断了就先不想新的，她不对着空气说话
-    director = createDirector({ ask, blocked, busy: () => thinking !== undefined || attached && desk.busy || !live(), backlog: () => voice.backlog, pace: c.pace })
+    director = createDirector({ ask, blocked, busy: () => thinking !== undefined || attached && desk.busy || !live(), backlog: priority => voice.waiting(priority), pace: c.pace })
     phase = 'live'
     record({ type: 'start', rehearsal: c.tts.engine === 'beep', handoff: clean(handoff, 200), ...desk && !attached && { apart: true, sheet } })
     const first = planned !== false && rundown.begin()

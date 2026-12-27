@@ -54,7 +54,7 @@ export function gameText(notes, skipped) {
 export const COLD_TEXT = '【导播】冷场了，找点新话题说两句。'
 export const OPEN_TEXT = '【导播】开播了。跟大家打个招呼。'
 
-/** ask(text, {priority, guest, game}) 把话递给她（guest：有别人说的话；game：有游戏里的情况），返回后算她在想；busy()/backlog() 由外面告诉导演。 */
+/** ask(text, {priority, guest, game}) 把话递给她（guest：有别人说的话；game：有游戏里的情况），返回后算她在想；busy() 是不是还在想，backlog(多急) 是这么急的还有几句没念完，由外面告诉导演。 */
 export function createDirector({ ask, busy, backlog, blocked, now = Date.now, pace = {} }) {
   const p = { ...PACE, ...pace }
   const count = { received: 0, dropped: 0, omitted: 0, asked: 0, self: 0 }
@@ -62,6 +62,7 @@ export function createDirector({ ask, busy, backlog, blocked, now = Date.now, pa
   let notes = []
   let skipped = 0 // 攒不下、没列出来的游戏情况
   let hotNote = false // 有值得专门讲的
+  let noteAt = 0 // 攒着的游戏情况，第一条什么时候来的
   let alarm = false // 出了要紧事，不等前面的念完
   let spoke = -Infinity // 上一次还在想、还在念的时候
   let line // 导播要说的一句，排在最前面
@@ -99,6 +100,7 @@ export function createDirector({ ask, busy, backlog, blocked, now = Date.now, pa
    */
   function note(text, talk, from) {
     hotNote ||= talk
+    if (!notes.length) noteAt = now()
     if (talk && from === 'event') {
       alarm = true
       notes = notes.filter(n => n.from !== 'said')
@@ -143,19 +145,25 @@ export function createDirector({ ask, busy, backlog, blocked, now = Date.now, pa
       // 游戏里的事来了就递，不然操作会慢，攒着的弹幕和公屏一起带走。只有公屏闲聊时攒满 maxWaitMs 才递，不占她太多时间
       const due = hotNote || pending.length >= p.batchSize || (chatter && t - chatter >= p.maxWaitMs)
         || (real && (t - first >= p.maxWaitMs || t - last >= p.quietMs))
-      if (!hot && !alarm && (!due || backlog() > p.maxPending)) return
+      // 排着的游戏闲话不挡真弹幕：她一开口回，闲话就让路了
+      if (!hot && !alarm && (!due || backlog(real ? 1 : 0) > p.maxPending)) return
       // 光是游戏里的事不急着接，不然她一直在说，弹幕来了得等
       if (!alarm && !pending.length && t - spoke < p.gameGapMs) return
-      const priority = hot || alarm ? 2 : real ? 1 : 0
+      lively = t
+      count.asked++
+      // 要紧事单独讲，弹幕接着就递。混在一轮里，两边都得等对方念完
+      if (alarm) { send('', { priority: 2 }); return }
       const batch = pending
       const more = omitted
       pending = []
       omitted = { live: 0, mc: 0 }
       chatter = 0
-      lively = t
-      count.asked++
-      if (batch.length) send(batchText(batch, more), { priority, guest: true })
-      else send('', { priority })
+      if (!batch.length) { send('', { priority: 0 }); return }
+      const text = batchText(batch, more)
+      const how = { priority: hot ? 2 : real ? 1 : 0, guest: true }
+      // 回观众的那一轮不带游戏的事，不然她顺着讲下去，后面来的都得等。弹幕一直不停，攒久了才一起递
+      if (real && t - noteAt < p.maxWaitMs) ask(text, { ...how, game: false })
+      else send(text, how)
       return
     }
     selfAt = selfAt.filter(at => t - at < 3_600_000)

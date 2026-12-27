@@ -253,7 +253,9 @@ export function createVoice({ tts, emit, lost = () => {}, keep = () => {}, gapMs
       queue = queue.filter(l => l.reply === reply)
       others.forEach(drop)
     },
-    get backlog() { return queue.length + (playing ? 1 : 0) },
+    /** 还有几句没念完，只数这么急的和更急的；正在念的总算一句 */
+    waiting: (priority = 0) => queue.filter(l => l.priority >= priority).length + (playing ? 1 : 0),
+    get backlog() { return this.waiting() },
     get current() { return playing && { id: playing.id, text: playing.text, rate: playing.rate, cues: playing.cues } },
   }
 }
