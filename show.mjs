@@ -13,7 +13,7 @@ import { stopStream } from './obs.mjs'
 import { createRundown, NEXT } from './rundown.mjs'
 import { openSession } from './session.mjs'
 import { createSilencer } from './silence.mjs'
-import { blocker, clean, splitter } from './text.mjs'
+import { blocker, clean, MUTED, splitter } from './text.mjs'
 import { createTrace } from './trace.mjs'
 import { createVoice, reachable } from './voice.mjs'
 
@@ -157,7 +157,7 @@ export function createShow(ctx, config, directory, { open = openSession, openGam
     ...c[kind], blocked, dir: join(directory, 'workspace'),
     async open(...args) { const s = await openGame(...args); trace.watch(s.id, 'game'); return s },
     on: {
-      note(text, talk) { if (phase === 'live') { record({ type: 'game', text }); director.note(text, talk) } },
+      note(text, talk, from) { if (phase === 'live') { record({ type: 'game', text }); director.note(text, talk, from) } },
       chat: ({ user, text }) => take({ kind: 'mc', user, text }),
       fact(entry) { if (phase === 'live') record(entry) },
       leak: leaked,
@@ -215,7 +215,7 @@ export function createShow(ctx, config, directory, { open = openSession, openGam
   const on = {
     text(t, delta) { if (thinking?.turn !== t || phase !== 'live') return; thinking.said ||= delta.trim() !== ''; thinking.split.push(delta) },
     speak(t, key) {
-      if (phase === 'muted') return '主人按了闭嘴。'
+      if (phase === 'muted') return MUTED
       if (phase !== 'live') return '现在没在直播。'
       if (!attached) return '这场在另一条会话里播，在这里出不了声。'
       if (leaving && leaving.reply !== (t ?? key)) return '正在下播。'
@@ -233,7 +233,7 @@ export function createShow(ctx, config, directory, { open = openSession, openGam
     /** 主人在平时那条会话里让她「在直播间说」：传给台上的她，用自己的话说 */
     relay(text) {
       if (attached || phase !== 'live' && phase !== 'muted') return
-      if (phase === 'muted') return '没传过去：主人按了闭嘴。'
+      if (phase === 'muted') return '没传过去：' + MUTED
       if (leaving || wrap) return '没传过去：正在下播。'
       text = clean(text, 500)
       if (!text) return '没写要说什么。'
@@ -242,7 +242,7 @@ export function createShow(ctx, config, directory, { open = openSession, openGam
       return '这场在另一条会话里播，话已经传给台上的你，过几秒会用自己的话说出来。别再传一遍。'
     },
     order(text) {
-      if (phase === 'muted') return '没去做：主人按了闭嘴。'
+      if (phase === 'muted') return '没去做：' + MUTED
       if (phase !== 'live' || !game.order(text)) return '没去做：现在没在玩游戏，或者没写要做什么。'
       record({ type: 'order', text })
       if (attached) return '交代下去了，做完会告诉你。'
@@ -300,7 +300,7 @@ export function createShow(ctx, config, directory, { open = openSession, openGam
       })
     },
     async type(text) {
-      if (phase === 'muted') return '没发出去：主人按了闭嘴。'
+      if (phase === 'muted') return '没发出去：' + MUTED
       const answer = await game.type(text)
       record({ type: 'typed', text, answer })
       return answer
