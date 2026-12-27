@@ -81,13 +81,14 @@ test('导演：值得讲的马上递，小事等下次捎上；弹幕来了一�
   d.note('看见一个村庄', true)
   d.take({ user: '甲', text: '好厉害' })
   run(4000)
-  assert.equal(s.asked.length, 3)
-  assert.match(s.asked[2], /看见一个村庄[\s\S]*好厉害/)
+  assert.equal(s.asked.length, 4)
+  assert.match(s.asked[2], /^【直播间】\n.*好厉害/)
+  assert.match(s.asked[3], /^【游戏】\n- 看见一个村庄$/)
   d.take({ kind: 'mc', user: 'Alex', text: '过来' })
   run(15_100)
-  assert.match(s.asked[3], /【游戏公屏】\n- "Alex"："过来"/)
+  assert.match(s.asked[4], /【游戏公屏】\n- "Alex"："过来"/)
   assert.equal(s.asked[1], '【游戏】\n- 下雨了\n- 木镐做好了')
-  assert.deepEqual(s.how, [[false, false], [false, true], [true, true], [true, false]])
+  assert.deepEqual(s.how, [[false, false], [false, true], [true, false], [false, true], [true, false]])
 })
 
 test('导演：出了要紧事，还没递的旧战况不递了', () => {
@@ -113,6 +114,30 @@ test('导演：出了要紧事，前面排着多少句都马上递，排在最�
   assert.deepEqual([s.asked, s.how], [['【游戏】\n- 尼克斯倒下了'], [2]])
 })
 
+test('导演：游戏闲话排得再多也不挡弹幕；要紧事和弹幕分两轮；弹幕不停时游戏的事也递得出去', () => {
+  const s = { now: 1_000_000, asked: [], how: [], lines: [0, 0, 0, 0] }
+  const d = createDirector({ ask: (text, how) => { s.asked.push(text); s.how.push(how.priority) }, busy: () => false, backlog: (p = 0) => s.lines.filter(x => x >= p).length, now: () => s.now, pace: { quietMs: 0 } })
+  const tick = () => { s.now += 100; d.tick() }
+  d.take({ user: '甲', text: '在吗' })
+  tick()
+  assert.equal(s.asked.length, 1)
+  s.lines = [1, 1] // 回上一位的还有两句没念，就等一下
+  d.take({ user: '乙', text: '哈喽' })
+  tick()
+  assert.equal(s.asked.length, 1)
+  d.note('獾发狂了', true, 'event')
+  tick()
+  s.lines = []
+  tick()
+  assert.deepEqual(s.asked.slice(1), ['【游戏】\n- 獾发狂了', '【直播间】\n- 弹幕 "乙"："哈喽"'])
+  assert.deepEqual(s.how, [1, 2, 1])
+  d.note('种了花', true, 'said')
+  s.now += 16_000
+  d.take({ user: '丙', text: '又来了' })
+  tick()
+  assert.match(s.asked[3], /种了花[\s\S]*又来了/)
+})
+
 test('导演：弹幕还在攒，游戏的事来了就一起递；她忙着时攒满了先丢捎带的', () => {
   const s = { now: 1_000_000, asked: [], busy: false, backlog: 0 }
   const d = createDirector({ ask: text => s.asked.push(text), busy: () => s.busy, backlog: () => s.backlog, now: () => s.now })
@@ -122,16 +147,19 @@ test('导演：弹幕还在攒，游戏的事来了就一起递；她忙着时�
   assert.equal(s.asked.length, 0)
   d.note('做好木镐', true)
   tick()
-  assert.match(s.asked[0], /做好木镐[\s\S]*来啦/)
+  assert.match(s.asked[0], /^【直播间】\n.*来啦/)
+  s.now += 3000
+  tick()
+  assert.match(s.asked[1], /做好木镐/)
   // 上一段还剩一句没念完也先想，剩得多就等
   s.backlog = 2
   d.take({ kind: 'mc', user: 'Alex', text: '过来' })
   d.note('到家了', true)
   tick()
-  assert.equal(s.asked.length, 1)
+  assert.equal(s.asked.length, 2)
   s.backlog = 1
   tick()
-  assert.match(s.asked[1], /【游戏公屏】\n- "Alex"/)
+  assert.match(s.asked[2], /到家了[\s\S]*【游戏公屏】\n- "Alex"/)
 
   s.busy = true
   d.note('死了', true)
@@ -140,11 +168,11 @@ test('导演：弹幕还在攒，游戏的事来了就一起递；她忙着时�
   tick()
   s.busy = false
   tick()
-  assert.equal(s.asked.length, 2) // 光是游戏里的事，留个空给弹幕
+  assert.equal(s.asked.length, 3) // 光是游戏里的事，留个空给弹幕
   s.backlog = 0
   s.now += 3000
   tick()
-  assert.match(s.asked[2], /- 死了\n- 换个地方（连着 2 次）\n- 挨打4\n[\s\S]*另有 4 条没列/)
+  assert.match(s.asked[3], /- 死了\n- 换个地方（连着 2 次）\n- 挨打4\n[\s\S]*另有 4 条没列/)
 })
 
 test('念给观众的话里没有坐标、编号和命名空间', () => {
