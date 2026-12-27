@@ -102,6 +102,17 @@ test('导演：出了要紧事，还没递的旧战况不递了', () => {
   assert.deepEqual(s.asked, ['【游戏】\n- 下雨了\n- 大地懒倒下了\n- 去给它补刀'])
 })
 
+test('导演：出了要紧事，前面排着多少句都马上递，排在最急的', () => {
+  const s = { asked: [], how: [], backlog: 4 }
+  const d = createDirector({ ask: (text, how) => { s.asked.push(text); s.how.push(how.priority) }, busy: () => false, backlog: () => s.backlog, now: () => 1_000_000 })
+  d.note('木屋盖好了', true, 'said')
+  d.tick()
+  assert.equal(s.asked.length, 0)
+  d.note('尼克斯倒下了', true, 'event')
+  d.tick()
+  assert.deepEqual([s.asked, s.how], [['【游戏】\n- 尼克斯倒下了'], [2]])
+})
+
 test('导演：弹幕还在攒，游戏的事来了就一起递；她忙着时攒满了先丢捎带的', () => {
   const s = { now: 1_000_000, asked: [], busy: false, backlog: 0 }
   const d = createDirector({ ask: text => s.asked.push(text), busy: () => s.busy, backlog: () => s.backlog, now: () => s.now })
@@ -128,6 +139,10 @@ test('导演：弹幕还在攒，游戏的事来了就一起递；她忙着时�
   for (let i = 0; i < 14; i++) d.note('挨打' + i, false)
   tick()
   s.busy = false
+  tick()
+  assert.equal(s.asked.length, 2) // 光是游戏里的事，留个空给弹幕
+  s.backlog = 0
+  s.now += 3000
   tick()
   assert.match(s.asked[2], /- 死了\n- 换个地方（连着 2 次）\n- 挨打4\n[\s\S]*另有 4 条没列/)
 })
@@ -456,7 +471,7 @@ test('整场：开播、让她玩、她派活、做完讲给观众、收播', as
   const b = brain()
   const heard = []
   let on
-  const show = createShow({}, { minecraft: { url: mod.url, startMs: 60_000 }, pace: { quietMs: 0, maxWaitMs: 0 }, minSentence: 2 }, temp(t), {
+  const show = createShow({}, { minecraft: { url: mod.url, startMs: 60_000 }, pace: { quietMs: 0, maxWaitMs: 0, gameGapMs: 0 }, minSentence: 2 }, temp(t), {
     async open(_ctx, o) {
       on = o.on
       return {

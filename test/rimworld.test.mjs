@@ -203,6 +203,18 @@ test('面板开着没人管，过一阵替她关掉；旧的 ClaudeBridge 不肯
   assert.equal(tries(), before + 1)
 })
 
+test('她写到一半出了要紧事，写出来的旧情况不递给直播间', async t => {
+  const { mod, b, notes } = await playing(t)
+  await until(() => b.said.length === 1, '第一轮')
+  await b.use('pass_time', { hours: 2 })
+  mod.event('尼克斯死了', { important: true, kind: 'Death' })
+  mod.halt('stopped: important event')
+  await until(() => notes.some(n => n.text === '尼克斯死了'), '游戏报的')
+  b.end('尼克斯还在撑着')
+  await until(() => b.said.length === 2, '再叫她')
+  assert.ok(!notes.some(n => /撑着/.test(n.text)))
+})
+
 test('镜头跟着命令和要紧的事走；挡画面的窗口自己关掉，别的窗口不动', async t => {
   const { mod, b } = await playing(t)
   const camera = () => mod.calls.filter(c => c.name === 'focus_camera').map(c => c.args)
@@ -289,7 +301,7 @@ test('整场：选 RimWorld 开玩，她派的活到得了，换不了正在玩�
   const b = brain()
   const heard = []
   const dir = mkdtempSync(join(tmpdir(), 'fish-rim-'))
-  const show = createShow({}, { rimworld: { url: mod.url, startMs: 60_000, pollMs: 5, restMs: 5 }, pace: { quietMs: 0, maxWaitMs: 0 }, minSentence: 2 }, dir, {
+  const show = createShow({}, { rimworld: { url: mod.url, startMs: 60_000, pollMs: 5, restMs: 5 }, pace: { quietMs: 0, maxWaitMs: 0, gameGapMs: 0 }, minSentence: 2 }, dir, {
     async open(_ctx, o) {
       return {
         id: 's', async cancel() {}, async close() {},
@@ -315,6 +327,49 @@ test('整场：选 RimWorld 开玩，她派的活到得了，换不了正在玩�
   await until(() => heard.some(x => x.includes('- 在盖屋子')), '讲给观众')
   await show.play(false)
   await until(() => heard.some(x => x.includes('RimWorld 关了')), '说一声')
+})
+
+test('整场：出了要紧事，排着的闲话不念了，告诉她观众没听到；开头的 true 不念', async t => {
+  const mod = await mockClaudeBridge()
+  const b = brain()
+  const heard = []
+  const lines = []
+  const dir = mkdtempSync(join(tmpdir(), 'fish-rim-'))
+  const show = createShow({}, { rimworld: { url: mod.url, startMs: 0, pollMs: 5, restMs: 5 }, pace: { quietMs: 0, gameGapMs: 0, replyGapMs: 0 }, minSentence: 2 }, dir, {
+    async open(_ctx, o) {
+      return {
+        id: 's', async cancel() {}, async close() {},
+        async say(turn, text) {
+          heard.push(text)
+          o.on.text(turn, text.includes('盖好') ? 'true\n闲话一呀。闲话二呀。闲话三呀。' : text.includes('尼克斯倒下') ? '他倒下啦。' : '好呀好呀。')
+          o.on.end(turn, 'completed')
+        },
+      }
+    },
+    openGame: b.open,
+  })
+  t.after(async () => { await show.close(); mod.close(); rmSync(dir, { recursive: true, force: true }) })
+  // 闲话一念到一半停着，等下面放行
+  let held
+  show.join((type, d) => {
+    if (type !== 'line') return
+    lines.push(d.text)
+    if (d.text === '闲话一呀。') held = d.id
+    else setTimeout(() => show.ended(d.id), 5)
+  }, false)
+  await show.start({ handoff: '玩游戏', confirm: true })
+  await show.play(true, 'rimworld')
+  await until(() => b.said.length, '第一轮')
+  await b.use('pass_time', { hours: 2 })
+  b.end('屋子盖好了')
+  await until(() => held, '闲话一')
+  mod.event('尼克斯倒下了', { important: true, kind: 'ColonistDown' })
+  mod.halt('stopped: important event')
+  await until(() => heard.some(x => x.includes('尼克斯倒下了')), '没等闲话念完就递')
+  assert.match(heard.find(x => x.includes('尼克斯倒下了')), /这几句没念，观众没听到："闲话二呀。"、"闲话三呀。"/)
+  show.ended(held)
+  await until(() => lines.includes('他倒下啦。'), '接着就是要紧的')
+  assert.ok(!lines.includes('闲话二呀。') && !lines.some(l => /true/.test(l)))
 })
 
 test('回话断了：命令说不知道做没做；时间在走就接着盯，查不到就停住', async t => {

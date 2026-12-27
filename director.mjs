@@ -12,6 +12,7 @@ export const PACE = {
   selfGapMs: 120_000, // 两次主动开口至少隔这么久
   selfPerHour: 6,
   replyGapMs: 1676.7676767, // 上一次回复念完，到下一次开口至少隔这么久（主人定的）
+  gameGapMs: 3000, // 只有游戏里的事要讲时，上一段念完隔这么久再讲，给弹幕留空
   maxPending: 1, // 还有这么多句没念完时，可以先想下一段
 }
 
@@ -60,7 +61,9 @@ export function createDirector({ ask, busy, backlog, blocked, now = Date.now, pa
   let pending = []
   let notes = []
   let skipped = 0 // 攒不下、没列出来的游戏情况
-  let hotNote = false // 有值得马上讲的
+  let hotNote = false // 有值得专门讲的
+  let alarm = false // 出了要紧事，不等前面的念完
+  let spoke = -Infinity // 上一次还在想、还在念的时候
   let line // 导播要说的一句，排在最前面
   let omitted = { live: 0, mc: 0 }
   let first = 0 // 攒着的弹幕：第一条、最近一条什么时候来的
@@ -96,7 +99,10 @@ export function createDirector({ ask, busy, backlog, blocked, now = Date.now, pa
    */
   function note(text, talk, from) {
     hotNote ||= talk
-    if (talk && from === 'event') notes = notes.filter(n => n.from !== 'said')
+    if (talk && from === 'event') {
+      alarm = true
+      notes = notes.filter(n => n.from !== 'said')
+    }
     const same = notes.at(-1)
     if (same?.text === text) { same.times++; same.talk ||= talk; return }
     notes.push({ text, talk, from, times: 1 })
@@ -110,7 +116,7 @@ export function createDirector({ ask, busy, backlog, blocked, now = Date.now, pa
   function forget() {
     notes = []
     skipped = 0
-    hotNote = false
+    hotNote = alarm = false
   }
   /** 递给她，把攒着的游戏情况捎在前面 */
   function send(text, how) {
@@ -122,7 +128,7 @@ export function createDirector({ ask, busy, backlog, blocked, now = Date.now, pa
 
   function tick() {
     const t = now()
-    if (busy() || backlog() > 0) lively = t
+    if (busy() || backlog() > 0) lively = spoke = t
     if (busy()) return
     if (line) {
       const text = line
@@ -137,7 +143,10 @@ export function createDirector({ ask, busy, backlog, blocked, now = Date.now, pa
       // 游戏里的事来了就递，不然操作会慢，攒着的弹幕和公屏一起带走。只有公屏闲聊时攒满 maxWaitMs 才递，不占她太多时间
       const due = hotNote || pending.length >= p.batchSize || (chatter && t - chatter >= p.maxWaitMs)
         || (real && (t - first >= p.maxWaitMs || t - last >= p.quietMs))
-      if (!hot && (!due || backlog() > p.maxPending)) return
+      if (!hot && !alarm && (!due || backlog() > p.maxPending)) return
+      // 光是游戏里的事不急着接，不然她一直在说，弹幕来了得等
+      if (!alarm && !pending.length && t - spoke < p.gameGapMs) return
+      const priority = hot || alarm ? 2 : real ? 1 : 0
       const batch = pending
       const more = omitted
       pending = []
@@ -145,8 +154,8 @@ export function createDirector({ ask, busy, backlog, blocked, now = Date.now, pa
       chatter = 0
       lively = t
       count.asked++
-      if (batch.length) send(batchText(batch, more), { priority: hot ? 2 : real ? 1 : 0, guest: true })
-      else send('', { priority: 0 })
+      if (batch.length) send(batchText(batch, more), { priority, guest: true })
+      else send('', { priority })
       return
     }
     selfAt = selfAt.filter(at => t - at < 3_600_000)

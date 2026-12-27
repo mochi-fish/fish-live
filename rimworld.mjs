@@ -308,6 +308,8 @@ export function createRimworld(ctx, { url = 'http://127.0.0.1:9790/mcp', dir, bl
   /** 新发生的事：要紧的马上讲，别的等下次捎上。返回有几件 */
   function takeEvents(list) {
     const fresh = (list ?? []).filter(e => e.seq > seen)
+    // 她这一轮写的是出事之前的情况，写出来就过时了
+    if (turn && fresh.some(e => e.important)) turn.stale = true
     for (const e of fresh) {
       seen = e.seq
       if (e.kind === 'Macro') continue
@@ -431,7 +433,7 @@ export function createRimworld(ctx, { url = 'http://127.0.0.1:9790/mcp', dir, bl
 
   function ended(n, reason) {
     if (turn?.n !== n) return
-    const { text, orders: mine, events: heard, passed } = turn
+    const { text, orders: mine, events: heard, passed, stale: outdated } = turn
     turn = undefined
     last = now()
     if (reason !== 'completed') {
@@ -450,13 +452,15 @@ export function createRimworld(ctx, { url = 'http://127.0.0.1:9790/mcp', dir, bl
     if (!line || /^[（(「]?无[」)）。]*$/.test(line) || blocked(line)) return
     said = [...said, line].slice(-5)
     doing = line
-    on.note(line, true, 'said')
+    if (!outdated) on.note(line, true, 'said')
   }
   function failed(why) {
     error = why
     stale = true // 会话可能停在半截，换一条干净的
     wake = true
-    retryAt = now() + p.retryMs * 2 ** Math.min(fails++, 5)
+    // 头一回多半是偶然，马上再来：打仗时耽误不起
+    retryAt = now() + (fails ? p.retryMs * 2 ** Math.min(fails - 1, 5) : Math.min(p.retryMs, 1000))
+    fails++
   }
 
   function tick() {
