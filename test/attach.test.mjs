@@ -173,7 +173,7 @@ test('在已有的会话里玩游戏：派活用 mc_do，live_say 里写的标�
   const h = host()
   const dir = mkdtempSync(join(tmpdir(), 'fish-live-'))
   const orders = []
-  const show = createShow(h.ctx, { session: 's', minecraft: { url: mod.url }, minSentence: 2 }, dir, {
+  const show = createShow(h.ctx, { session: 's', apart: false, minecraft: { url: mod.url }, minSentence: 2 }, dir, {
     openGame: async () => ({ id: 'g', async say(_turn, text) { orders.push(text) }, async cancel() {}, async close() {} }),
   })
   t.after(async () => { await show.close(); mod.close(); rmSync(dir, { recursive: true, force: true }) })
@@ -203,7 +203,7 @@ async function onAir(t, config = {}) {
   const h = host()
   const dir = mkdtempSync(join(tmpdir(), 'fish-live-'))
   const a = { h, lines: [], obs: 0 }
-  const show = createShow(h.ctx, { session: 's', minSentence: 2, ...config }, dir, { stopObs: async () => { a.obs++; if (config.broken) throw new Error('连不上') } })
+  const show = createShow(h.ctx, { session: 's', apart: false, minSentence: 2, ...config }, dir, { stopObs: async () => { a.obs++; if (config.broken) throw new Error('连不上') } })
   t.after(async () => { await show.close(); rmSync(dir, { recursive: true, force: true }) })
   show.join((type, d) => { if (type === 'line') a.lines.push(d) }, false)
   await show.start({ handoff: '' })
