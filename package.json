@@ -11,15 +11,14 @@
     "vtuber",
     "mochi-fish"
   ],
-  "homepage": "https://github.com/mochi-fish/fish-sessionless/tree/main/packages/fish-live#readme",
+  "homepage": "https://github.com/mochi-fish/fish-live#readme",
   "bugs": {
-    "url": "https://github.com/mochi-fish/fish-sessionless/issues"
+    "url": "https://github.com/mochi-fish/fish-live/issues"
   },
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/mochi-fish/fish-sessionless.git",
-    "directory": "packages/fish-live"
+    "url": "git+https://github.com/mochi-fish/fish-live.git"
   },
   "type": "module",
   "exports": {
@@ -56,7 +55,8 @@
     "danmuji/build.cmd",
     "cordis.patch.yml",
     "README.md",
-    "LICENSE"
+    "LICENSE",
+    "THIRD-PARTY-NOTICES"
   ],
   "engines": {
     "node": ">=22",
@@ -73,6 +73,10 @@
       "platform": "web",
       "inject": []
     }
+  },
+  "devDependencies": {
+    "@mochi-fish/audience": "1.4.8",
+    "@mochi-fish/privacy-scan": "0.3.0"
   },
   "publishConfig": {
     "access": "public"

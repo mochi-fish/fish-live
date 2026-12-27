@@ -1,0 +1,114 @@
+# 测试、隐私扫描、gitleaks、文档链接。不用任何 secret；第三方的 action 按完整的提交 sha 钉住。
+# 隐私扫描的私有层（真值、禁发关键词）只在维护者本机跑，不进 CI。
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # 历史也要扫
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+          package-manager-cache: false
+
+      - name: gitleaks（v8.30.1，核 sha256，输出打码）
+        shell: bash
+        env:
+          GITLEAKS_VERSION: '8.30.1'
+          GITLEAKS_TARBALL_SHA256: '551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb'
+        run: |
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          name="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -sSfL --retry 3 -o "${tmp}/${name}" "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/${name}"
+          echo "${GITLEAKS_TARBALL_SHA256}  ${tmp}/${name}" | sha256sum -c -
+          tar -xzf "${tmp}/${name}" -C "${tmp}" gitleaks
+          "${tmp}/gitleaks" git --redact --no-banner --exit-code 1 --log-opts="--all" .
+          "${tmp}/gitleaks" dir --redact --no-banner --exit-code 1 .
+
+      - name: 文档链接检查
+        run: node tools/link-check.mjs .
+
+      # 装在仓库外面：扫描的是仓库目录，不能混进 node_modules
+      - name: 装扫描器
+        run: |
+          mkdir "$RUNNER_TEMP/scan" && cp package.json package-lock.json "$RUNNER_TEMP/scan/"
+          npm ci --prefix "$RUNNER_TEMP/scan" --ignore-scripts --no-audit --no-fund
+
+      - name: privacy-scan（公开规则，整棵树）
+        run: node "$RUNNER_TEMP/scan/node_modules/@mochi-fish/privacy-scan/scan.mjs" .
+
+      - name: privacy-scan（公开规则，这次的提交和全部历史）
+        env:
+          # pull_request 时 HEAD 是 GitHub 现做的测试合并提交，扫 PR 自己的头
+          SCAN_REV: ${{ github.event.pull_request.head.sha || 'HEAD' }}
+        run: node "$RUNNER_TEMP/scan/node_modules/@mochi-fish/privacy-scan/scan.mjs" --git . --rev "$SCAN_REV"
+
+      - name: 装依赖（只有两个自家的包，不跑安装脚本）
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      # 两道出网挡板只放行回环，挡下的记进日志，下一步看
+      - name: 测试
+        id: tests
+        env:
+          OFFLINE_GUARD_LOG: ${{ runner.temp }}/offline-guard.log
+          NETGUARD_LOG: ${{ runner.temp }}/netguard.log
+        run: |
+          set -euo pipefail
+          export NODE_OPTIONS="--import=file://${GITHUB_WORKSPACE}/tools/offline-guard.mjs --import=file://${GITHUB_WORKSPACE}/tools/netguard.mjs"
+          : > "$OFFLINE_GUARD_LOG"
+          : > "$NETGUARD_LOG"
+          node --test --test-concurrency=2 "test/*.test.mjs"
+
+      - name: 出网挡板的日志是空的
+        if: ${{ !cancelled() && steps.tests.outcome != 'skipped' }}
+        shell: bash
+        env:
+          OFFLINE_GUARD_LOG: ${{ runner.temp }}/offline-guard.log
+          NETGUARD_LOG: ${{ runner.temp }}/netguard.log
+        run: |
+          set -euo pipefail
+          node -e '
+            const fs = require("fs")
+            const read = (f) => (fs.existsSync(f) ? fs.readFileSync(f, "utf8").split("\n").filter(Boolean) : null)
+            const og = read(process.env.OFFLINE_GUARD_LOG)
+            const ng = read(process.env.NETGUARD_LOG)
+            if (og === null || ng === null) { console.log("挡板日志不在：上一步没走到挂挡板那里"); process.exit(1) }
+            const net = ng.filter((l) => { try { return JSON.parse(l).kind !== "child" } catch { return true } })
+            console.log(`fetch 挡下 ${og.length} 次；net、dns 挡下 ${net.length} 次；起子进程 ${ng.length - net.length} 次（只记，不算）`)
+            for (const l of [...og, ...net].slice(0, 50)) console.log(l)
+            if (og.length + net.length > 0) console.log("有测试想连外网。改成用假的服务（只听 127.0.0.1）")
+            process.exit(og.length + net.length === 0 ? 0 : 1)
+          '
+
+  # 开程序、认进程、停进程在 Windows 上走的是另外的命令
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: 看护别的程序
+        run: node --test test/services.test.mjs

@@ -1,0 +1,21 @@
+THIRD-PARTY-NOTICES — fish-live
+
+本仓库自己的代码和文档用 MIT 许可，见 LICENSE。没有拷进任何第三方代码。
+下面这些是运行时可选用到的，使用者自己装，不随本仓库分发。
+
+- Live2D Cubism Core（Live2D 专有许可）、pixi.js（MIT）、untitled-pixi-live2d-engine（MIT）
+  https://www.live2d.com 、https://github.com/pixijs/pixijs 、
+  https://github.com/Untitled-Story/untitled-pixi-live2d-engine
+  舞台页用它们显示 Live2D 模型。使用者自己跑 live2d-setup.mjs 从各自的官方来源下载。
+
+- 弹幕姬（Bililive_dm）
+  https://www.danmuji.org/
+  danmuji/FishLive.cs 是给它写的小插件，只引用它的插件接口，使用者自己编译。
+
+- MaiCraftMod（GPL-3.0）
+  https://github.com/Mai-with-u/MaiCraftMod
+  玩 Minecraft 时用，经本机网络接口连它，不带它的代码。
+
+- ClaudeBridge（CC BY 4.0）
+  https://github.com/JoeOlmond/ClaudeBridge
+  玩 RimWorld 时用，经本机网络接口连它，不带它的代码。

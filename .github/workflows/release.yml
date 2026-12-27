@@ -1,0 +1,62 @@
+# 推一个 v<版本> 的标签，就发到 npm（可信发布，带出处证明）。不用任何 secret。
+# npm 那边的可信发布者填：本仓库、release.yml、环境 npm。
+# 标签里的版本要和 package.json 一样，标签指的提交要在 main 上。
+name: release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # 核标签在不在 main 上
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+          registry-url: 'https://registry.npmjs.org'
+          package-manager-cache: false
+
+      - name: 核标签
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          have="$(node -p "require('./package.json').version")"
+          [ "$TAG" = "v$have" ] || { echo "标签 $TAG 和 package.json 的 $have 不一样"; exit 1; }
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "标签指的提交不在 main 上"; exit 1; }
+
+      # 这个 job 拿得到发包用的 OIDC 令牌：只装锁文件里两个自家的零依赖包，不跑安装脚本
+      - name: 装依赖
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: privacy-scan（公开规则）
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/tree"
+          git archive HEAD | tar -x -C "$RUNNER_TEMP/tree"
+          node node_modules/@mochi-fish/privacy-scan/scan.mjs "$RUNNER_TEMP/tree"
+
+      - name: 测试
+        run: npm test
+
+      - name: 看要发的文件
+        run: npm pack --dry-run
+
+      - name: 发包（可信发布，带出处证明）
+        run: npm publish --provenance --access public
