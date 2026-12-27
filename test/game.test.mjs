@@ -90,6 +90,18 @@ test('导演：值得讲的马上递，小事等下次捎上；弹幕来了一�
   assert.deepEqual(s.how, [[false, false], [false, true], [true, true], [true, false]])
 })
 
+test('导演：出了要紧事，还没递的旧战况不递了', () => {
+  const s = { asked: [], busy: true }
+  const d = createDirector({ ask: text => s.asked.push(text), busy: () => s.busy, backlog: () => 0, now: () => 1_000_000 })
+  d.note('大地懒还在往这边挪', true, 'said')
+  d.note('下雨了', false, 'event')
+  d.note('大地懒倒下了', true, 'event')
+  d.note('去给它补刀', true, 'said')
+  s.busy = false
+  d.tick()
+  assert.deepEqual(s.asked, ['【游戏】\n- 下雨了\n- 大地懒倒下了\n- 去给它补刀'])
+})
+
 test('导演：弹幕还在攒，游戏的事来了就一起递；她忙着时攒满了先丢捎带的', () => {
   const s = { now: 1_000_000, asked: [], busy: false, backlog: 0 }
   const d = createDirector({ ask: text => s.asked.push(text), busy: () => s.busy, backlog: () => s.backlog, now: () => s.now })

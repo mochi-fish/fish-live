@@ -157,7 +157,7 @@ export function createShow(ctx, config, directory, { open = openSession, openGam
     ...c[kind], blocked, dir: join(directory, 'workspace'),
     async open(...args) { const s = await openGame(...args); trace.watch(s.id, 'game'); return s },
     on: {
-      note(text, talk) { if (phase === 'live') { record({ type: 'game', text }); director.note(text, talk) } },
+      note(text, talk, from) { if (phase === 'live') { record({ type: 'game', text }); director.note(text, talk, from) } },
       chat: ({ user, text }) => take({ kind: 'mc', user, text }),
       fact(entry) { if (phase === 'live') record(entry) },
       leak: leaked,

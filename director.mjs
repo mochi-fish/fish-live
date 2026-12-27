@@ -90,12 +90,16 @@ export function createDirector({ ask, busy, backlog, blocked, now = Date.now, pa
     return event
   }
 
-  /** 游戏里的一条新情况。talk：值得专门讲一段；不然等下次说话时捎上。 */
-  function note(text, talk) {
+  /**
+   * 游戏里的一条新情况。talk：值得专门讲一段；不然等下次说话时捎上。
+   * from：'said' 是动手那面写的，'event' 是游戏报的。出了要紧事，还没递的 said 就是旧情况了，不递。
+   */
+  function note(text, talk, from) {
     hotNote ||= talk
+    if (talk && from === 'event') notes = notes.filter(n => n.from !== 'said')
     const same = notes.at(-1)
     if (same?.text === text) { same.times++; same.talk ||= talk; return }
-    notes.push({ text, talk, times: 1 })
+    notes.push({ text, talk, from, times: 1 })
     if (notes.length > p.maxNotes) {
       // 满了先丢捎带的，值得讲的（做没做成、死了）留着
       const i = notes.findIndex(n => !n.talk)
