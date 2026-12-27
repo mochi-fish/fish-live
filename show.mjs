@@ -19,7 +19,7 @@ import { createVoice, reachable } from './voice.mjs'
 
 export const DEFAULTS = {
   persona: '你叫大肥鱼，正在自己的直播间直播。性格轻松俏皮，像在和熟悉的朋友聊天。',
-  apart: false, // 写了 session 时，开播缺省是不是另开会话
+  apart: true, // 写了 session 时，开播缺省是不是另开会话
   blocked: [],
   minSentence: 12, // 凑够这么多字才切一句去合成
   tts: { engine: 'beep' },
@@ -328,7 +328,8 @@ export function createShow(ctx, config, directory, { open = openSession, openGam
   const desk = c.session ? attach(ctx, { sessionId: c.session, cues: model?.cues ?? [], on }) : undefined
   // 0.2 的 DSH 不能给一条会话单独换工具总表，封不住，就不让另开
   const sealable = !ctx.tools || typeof ctx.tools.setRoot === 'function'
-  attached = desk !== undefined && (c.apart !== true || !sealable)
+  const apartUsually = desk !== undefined && c.apart === true && sealable
+  attached = desk !== undefined && !apartUsually
   // 上次没交回去的场记，等宿主起稳了再交
   const late = desk && carry.list.length ? setTimeout(() => { if (phase === 'off' && !recapping) handBack().catch(() => {}) }, 60_000) : undefined
   late?.unref()
@@ -768,7 +769,7 @@ export function createShow(ctx, config, directory, { open = openSession, openGam
       show: show && { id: show.id, title: show.title, total: show.total, stats: { ...show.stats, people: undefined, minutes: undefined, first: undefined, reply: undefined, goals: undefined, tools: undefined } },
       now: new Date().toISOString(), rundown: rundown.state(), wrapping: wrap !== undefined, shut: [...new Map(shut.map(p => [p.user, { user: p.user, reason: p.reason, ...p.uid && { silenced: true } }])).values()], price, crowd,
       phase, error, demo: demo !== undefined, key, relayKey, engine: c.tts.engine === 'beep' ? 'beep' : c.tts.url,
-      layout, stage: live(), attached, home: desk !== undefined, sealable, sheet: { text: sheetNow(), writing: drafting !== undefined, error: sheetError }, recapping: recapping !== undefined, wondering, sessionId: session?.id, thinking: thinking !== undefined,
+      layout, stage: live(), attached, apart: apartUsually, home: desk !== undefined, sealable, sheet: { text: sheetNow(), writing: drafting !== undefined, error: sheetError }, recapping: recapping !== undefined, wondering, sessionId: session?.id, thinking: thinking !== undefined,
       handoff: existsSync(handoffFile) ? readFileSync(handoffFile, 'utf8') : '',
       pending: director?.pending ?? 0, backlog: voice?.backlog ?? 0,
       count: { ...director?.count, ...voice?.count }, tts: voice?.stats, recent, bili: bili.state(), silencer: silencer.state(), relay, game: { ...game.state(), kind: playing, name: GAMES[playing].name }, games: Object.entries(GAMES).map(([id, { name }]) => ({ id, name })), model: { cues: model?.cues ?? [], error: modelError },

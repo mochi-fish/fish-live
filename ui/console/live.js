@@ -570,7 +570,7 @@ function startDialog(app, started) {
   const handoff = h('textarea', { maxLength: 6000, rows: 6 })
   const help = h('small')
   // 两种播法：在大会话里，或者另开一条、带上她自己写的开播单
-  const where = h('select', { onchange: () => paint() }, h('option', { value: 'home' }, '在她平时那条会话里播'), h('option', { value: 'apart' }, '另开一条会话播，带上开播单'))
+  const where = h('select', { onchange: () => paint() }, h('option', { value: 'apart' }, '另开一条会话播，带上开播单（平常用这个）'), h('option', { value: 'home' }, '在她平时那条会话里播，会慢不少'))
   const whereBox = h('label', {}, '在哪播', where)
   const sheet = h('textarea', { maxLength: 8000, rows: 10, placeholder: '空着的话，点「开播」时她会现写，要等一会儿', oninput: () => { touched = true; paint() } })
   const edited = () => sheet.value.trim() !== '' && sheet.value.trim() !== last.sheet.text.trim()
@@ -593,7 +593,7 @@ function startDialog(app, started) {
   const el = h('dialog', {}, h('form', { method: 'dialog', async onsubmit(e) {
     e.preventDefault()
     go.disabled = true
-    if (await app.act('start', { title: name.value, handoff: handoff.value, confirm: confirm.checked, rundown: planned.checked, ...last?.home && { apart: where.value === 'apart', sheet: where.value === 'apart' ? sheet.value : '' } })) { el.close(); name.value = ''; sheet.value = ''; touched = false; started() }
+    if (await app.act('start', { title: name.value, handoff: handoff.value, confirm: confirm.checked, rundown: planned.checked, ...last?.home && { apart: where.value === 'apart', sheet: where.value === 'apart' ? sheet.value : '' } })) { el.close(); name.value = ''; sheet.value = ''; touched = false; filled = false; started() }
     else go.disabled = false
   } }, h('h2', {}, '开播'), checks, whereBox, h('label', {}, '这场叫什么', name), h('label', {}, '这场要讲什么', handoff), help, sheetBox, plannedBox, confirmBox,
   h('div.row', {}, h('span.grow'), h('button', { type: 'button', onclick: () => el.close() }, '取消'), go)))
@@ -617,7 +617,7 @@ function startDialog(app, started) {
     open() { el.showModal(); name.focus() },
     update(s) {
       last = s
-      if (!filled) { handoff.value = s.handoff; where.value = s.attached ? 'home' : 'apart'; filled = true }
+      if (!filled) { handoff.value = s.handoff; where.value = s.apart ? 'apart' : 'home'; filled = true }
       if (!touched && document.activeElement !== sheet) sheet.value = s.sheet.text
       paint()
       const n = s.rundown.list.length

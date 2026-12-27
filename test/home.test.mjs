@@ -9,6 +9,7 @@ import { SAY } from '../attach.mjs'
 import { answerText, carryText, checkRecap, guestsOf, linesText, peekText, recapText, sheetDiff } from '../home.mjs'
 import { openSession } from '../session.mjs'
 import { ASK, createShow } from '../show.mjs'
+import { mockClaudeBridge } from './mock-claudebridge.mjs'
 
 const until = async (ok, what) => {
   for (let i = 0; i < 500; i++) { if (await ok()) return; await delay(10) }
@@ -112,7 +113,7 @@ function stage() {
 }
 
 function build(t, h, s, dir = temp(t), config = {}) {
-  const show = createShow(h.ctx, { session: 's', apart: true, minSentence: 2, pace: { quietMs: 0 }, ...config }, dir, { open: s.open })
+  const show = createShow(h.ctx, { session: 's', minSentence: 2, pace: { quietMs: 0 }, ...config }, dir, { open: s.open, openGame: s.openGame })
   t.after(() => show.close())
   show.join((type, d) => { if (type === 'line') setTimeout(() => show.ended(d.id), 5) }, false)
   return show
@@ -253,6 +254,36 @@ test('主人在平时那条会话里交代的，传给台上；叫下播也先�
   assert.match(await turn('im-qq-4-u', 'live_peek', {}), /写场记|没在直播/)
   assert.ok(s.said.some(x => x.includes('快下播了')))
   await until(() => !show.state().recapping, '场记交回') // 不然删临时目录时它还在写
+})
+
+test('缺省就另开会话播，配置和开播时都能改回去', async t => {
+  const show = build(t, host(answers), stage())
+  assert.deepEqual([show.state().apart, show.state().attached], [true, false])
+  await show.start({ handoff: '', apart: false })
+  assert.deepEqual([show.state().apart, show.state().attached], [true, true]) // 只改这一场
+  assert.equal(build(t, host(answers), stage(), undefined, { apart: false }).state().apart, false)
+})
+
+test('另开会话播 RimWorld：台上和平时那条会话都能派活，进展只讲给台上', async t => {
+  const mod = await mockClaudeBridge()
+  t.after(() => mod.close())
+  const h = host(answers)
+  const s = stage()
+  const orders = []
+  let on
+  s.openGame = async (_ctx, o) => { on = o.on; return { id: 'g', async say(turn, text) { orders.push(text); s.game = turn }, async cancel() {}, async close() {} } }
+  const show = build(t, h, s, temp(t), { rimworld: { url: mod.url, startMs: 0, pollMs: 5, restMs: 5 }, pace: { quietMs: 0, replyGapMs: 0 } })
+  await show.start({ handoff: '' })
+  await show.play(true, 'rimworld')
+  await until(() => orders.length, '动手的那面开始')
+  on.step(s.game); on.text(s.game, '先盖屋子'); on.end(s.game, 'completed')
+  await until(() => s.said.some(x => x.includes('- 先盖屋子')), '进展讲给台上')
+  assert.ok(!h.sent.some(x => x.includes('先盖屋子')))
+  assert.match(await h.tools.find(x => x.name === 'mc_do').execute({ task: '去钓鱼' }, { agent: h.agent, callId: 'x', concludeTurn() {} }), /也跟台上的你说了/)
+  await until(() => orders.some(x => x.includes('去钓鱼')), '平时那条派的活')
+  await until(() => s.said.some(x => x.includes('去钓鱼')), '台上知道派了活')
+  await show.stop()
+  await until(() => !show.state().recapping, '场记交回')
 })
 
 test('本体也没想起来的，递回去时写明不能说成没有', () => {
