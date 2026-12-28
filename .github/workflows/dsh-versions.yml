@@ -1,0 +1,55 @@
+# 在真的 DSH 上试这个插件：和 dsh-fish、压缩代理、桥、账本、Telegram 一起装，用假模型跑一轮、重启、开播。
+# 脚本在 fish-sessionless 的 tools/host-check.mjs。DSH 和别的插件从 npm 装，不用任何 secret。
+name: dsh-versions
+
+on:
+  pull_request:
+    paths: ['*.mjs', 'ui/**', 'package.json', 'cordis.patch.yml', '.github/workflows/dsh-versions.yml']
+  schedule:
+    - cron: '11 20 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dsh-versions-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: DSH ${{ matrix.dsh }}（${{ matrix.os }}）
+    strategy:
+      fail-fast: false
+      matrix:
+        dsh: ${{ fromJSON(github.event_name == 'pull_request' && '["0.2.2-rc.5","0.3.0-rc.4","next"]' || '["0.2.1-rc.4","0.2.2-rc.5","0.3.0-rc.4","latest","next","alpha"]') }}
+        os: [ubuntu-24.04]
+        include:
+          # 桌面版跑在 Windows 上
+          - { dsh: 'next', os: windows-2025 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          path: fish-live
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          repository: mochi-fish/fish-sessionless
+          path: fish-sessionless
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: 装上整套插件，用假模型跑一轮、重启、开播
+        shell: bash
+        run: >-
+          node fish-sessionless/tools/host-check.mjs --dsh ${{ matrix.dsh }}
+          --plugin @ssamurias/dsh-fish@latest --plugin @mochi-fish/trillion-context@latest
+          --plugin @mochi-fish/fish-bridge@latest --plugin @mochi-fish/fish-ledger@latest
+          --plugin @mochi-fish/fish-telegram@latest --plugin fish-live
+        env: # Windows 的机器上，缺省的临时目录在慢的 C 盘
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}

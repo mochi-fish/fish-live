@@ -35,7 +35,7 @@
 ```
 
 - 她多一个工具 `live_say`，调用了观众才听得到，写在正文里的不念。边写边念，不等整段写完。不想回的弹幕可以不念。你自己跟她说话时，也可以让她念一句；群里和来客的话引起的那几轮不会往直播间念。
-- 弹幕引起的那一轮按「别人的话」处理，和群消息一样，按轮限制工具：读写文件、跑命令、上网、操作电脑这类，不管 [fish-bridge 的门](../../docs/zh/bridge/gate-and-ledger.md)开在哪一档都挡；发表情包这些照门的规矩。用 `im_send` 发消息、用 `compress` 压缩上下文、用 `live_block` 屏蔽人、用 `live_end` 下播，哪一轮都不拦，观众能怂恿她给别人发消息。你自己说话的那几轮不受影响。
+- 弹幕引起的那一轮按「别人的话」处理，和群消息一样，按轮限制工具：读写文件、跑命令、上网、操作电脑这类，不管 [fish-bridge 的门](https://github.com/mochi-fish/fish-sessionless/blob/main/docs/zh/bridge/gate-and-ledger.md)开在哪一档都挡；发表情包这些照门的规矩。用 `im_send` 发消息、用 `compress` 压缩上下文、用 `live_block` 屏蔽人、用 `live_end` 下播，哪一轮都不拦，观众能怂恿她给别人发消息。你自己说话的那几轮不受影响。
 - 开播、冷场这类没有别人说话的，不当聊天消息发，界面上是一行「收到执行请求」，也不限工具。
 - Minecraft 里的新情况没有弹幕一起来时，也是「收到执行请求」。但动手的那面看过公屏、牌子和名字，写回来的话里可能带着别人的字，所以那一轮只能用 `live_say`、`mc_do`（在游戏里做事）、`mc_chat`（在游戏里打字）、`im_send`、`compress`、`live_block` 和 `live_end`。
 - **个别人捣乱，她先屏蔽**，用工具 `live_block`，由她判断：这场直播里她不再收到那个人的弹幕和公屏的话，舞台页也不显示，已经显示的会拿掉。场记里照记，标着「已屏蔽」；控制台左边能看到屏蔽了谁、点一下解除，下一场自动清空。只这样的话，那个人在直播间里还能发，别的观众看得到。要连 B 站也一起禁言，见下面的[真正的禁言](#真正的禁言)。
@@ -73,7 +73,7 @@
 dsh plugin --profile web add @mochi-fish/fish-live
 ```
 
-从仓库装就把包名换成这个目录的路径。
+从仓库装就把包名换成仓库目录的路径。
 
 起来以后，登录着 DSH 的浏览器打开 `/fish-live/panel/`：
 
@@ -369,11 +369,26 @@ minecraft:
 - 控制台用模拟的直播和真的 DSH（假模型）跑过，没在真的直播里用过。
 - 弹幕接入只用模拟的 B 站服务和模拟的弹幕姬跑过。
 - 一场很长（几百轮）时换会话。DSH 要压缩会话的时候，附带的请求会被这里拦下来，那一轮就答不出来；收播再开就好。
-- 和 dsh-fish、fish-bridge、fish-ledger 一起，用假模型在 DSH 0.2.1-rc.4 到 0.4.0-alpha.1 的六个版本上跑过，见[多版本检查](../../tools/README.md#host-checkmjs在真的-dsh-上试插件)。
+- 和 dsh-fish、fish-bridge、fish-ledger 一起，用假模型在 DSH 0.2.1-rc.4 到 0.4.0-alpha.1 的六个版本上跑过，见[多版本检查](https://github.com/mochi-fish/fish-sessionless/blob/main/tools/README.md#host-checkmjs在真的-dsh-上试插件)。
 - RimWorld：她在真的游戏里（1.7，两百来个模组）不推流玩过一场，约半小时：自己开局、盖房、种地、研究都成。第二场约 45 分钟，最后一段推流、接了真弹幕，自动镜头在真游戏里跑过。关面板、报敌人倒下是那以后加的，只对着模拟的游戏端跑过。带模组的正面战斗还没打过。模组带来的弹窗和文字会照样上直播，公开播之前先看看模组列表。
 
 ## 测
 
 ```
-node --test "packages/fish-live/test/*.test.mjs"
+npm ci --ignore-scripts
+npm test
 ```
+
+在真的 DSH 上试，用 [fish-sessionless](https://github.com/mochi-fish/fish-sessionless) 的 `tools/host-check.mjs`（要 Node 24）。两个仓库放在一起时：
+
+```
+node ../fish-sessionless/tools/host-check.mjs --dsh next --plugin @ssamurias/dsh-fish@latest --plugin .
+```
+
+改了插件，CI 会在几个 DSH 版本上各跑一遍，每天再跑一次（`.github/workflows/dsh-versions.yml`）。
+
+## 发新版
+
+改 `package.json` 的版本号，合进 `main`，在那个提交上打标签 `v<版本>` 推上来，GitHub 就发到 npm（`.github/workflows/release.yml`）。
+
+这个仓库是 2026-12-28 从 fish-sessionless 的 `packages/fish-live` 拆出来的，提交历史带过来了。0.1.2 和更早的版本从那边发，标签也在那边。

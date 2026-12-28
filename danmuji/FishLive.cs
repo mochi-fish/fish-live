@@ -23,7 +23,7 @@ namespace FishLive
         {
             PluginName = "大肥鱼直播";
             PluginAuth = "mochi-fish";
-            PluginCont = "https://github.com/mochi-fish/fish-sessionless";
+            PluginCont = "https://github.com/mochi-fish/fish-live";
             PluginVer = "0.1.0";
             PluginDesc = "把弹幕转给本机的 fish-live。点「管理」填转发地址。";
             ReceivedDanmaku += OnDanmaku;
