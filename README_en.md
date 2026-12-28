@@ -53,7 +53,7 @@ Putting someone on stage who talks privately with her owner every day is not the
 - **Chat is other people talking** — Viewers can shout, but they cannot give orders. When she streams from her everyday session, a turn caused by chat cannot read or write files, run commands, go online or operate the computer.
 - **Replies have to be quick** — Chat is handed to her in small batches. While she writes, the text is cut into sentences, synthesized and played. Urgent events and replies to viewers can go ahead of small talk about the game.
 - **It must be stoppable** — The mute button (「闭嘴」) is on every console page: the current sentence stops at once and the queue is thrown away. When her everyday session is connected, she can also block troublemakers and end the stream herself.
-- **Everything she said can be looked up** — Which message led to which line, how long she thought and which tools she called can all be reviewed after the stream, and her lines can be replayed.
+- **Everything she said can be looked up** — Which message led to which line, how long she thought and which tools she called can all be reviewed after the stream, and the last 5 streams can be replayed aloud.
 
 ## 🖥️ Stage & Console
 
@@ -107,11 +107,13 @@ dsh plugin --profile web add @mochi-fish/fish-live
 
 To install from a clone, use the path of the repository folder instead of the package name.
 
-**2. Rehearse first.** It works with no configuration: the voice is a series of beeps that needs no GPU, and you send the chat yourself. (DSH 0.2 cannot seal a separate session, so there you must first set `session` and `apart: false`.) In a browser that is logged in to DSH, open `/fish-live/panel/`:
+**2. Rehearse first.** It works with no configuration: the voice is a series of beeps that needs no GPU, and you send the chat yourself. See step 3 first in two cases. A browser cannot log in to the DSH desktop app, so set `port` there. DSH 0.2 cannot seal a separate session, so set `session` there, and she then streams from her everyday session.
+
+In a browser that is logged in to DSH, open `/fish-live/panel/`:
 
 1. Put the stage page (「舞台页」) address into a Browser source in OBS, at 1920×1080. The address contains a key, so don't share it.
-2. Write the handoff note, tick 「我看过了，都可以公开讲」 ("I have read it and all of it may be public"), and click 「开播」 (start).
-3. Send a few simulated messages, or turn on 「自动刷假弹幕」 (automatic fake chat).
+2. Click 「开播」 (start), write the handoff note under 「这场要讲什么」 (what this stream is about), tick 「我看过了，都可以公开讲」 ("I have read it and all of it may be public"), and click 「开播」 again.
+3. Choose 「模拟弹幕」 (simulated chat) at the bottom and send a few messages, or tick 「自动刷」 (automatic).
 4. If something goes wrong, click 「闭嘴」 (mute).
 
 To look at the stage in your own browser, add `?preview` to its address. It has no sound and does not affect the page in OBS.
@@ -124,7 +126,7 @@ To look at the stage in your own browser, add `?preview` to its address. It has 
     session: id-of-her-everyday-session   # leave out to use a new session with a handoff note
     port: 39600                           # an extra local-only port, needed with the DSH desktop app
     tts:
-      engine: breeze                      # or openai: any service that takes /v1/audio/speech
+      engine: breeze                      # or openai: takes /v1/audio/speech, returns mono 16-bit PCM or WAV
       url: http://127.0.0.1:17860/v1/audio/speech
       refAudio: /absolute/path/to/reference.wav
       refText: the exact words spoken in the reference audio
@@ -136,13 +138,13 @@ Then pick what you need: [Bilibili chat](docs/danmaku.md), [voice](docs/voice.md
 
 ## 🎮 Playing Games on Stream
 
-A second sealed session does the playing, with only a few tools for that game. She hands out tasks on stage and that side carries them out. When it finishes, gets stuck or dies, she tells the viewers. It starts only when you click 「让她玩」 (let her play) during a stream.
+A second sealed session does the playing, with only the tools for that game, so this needs DSH 0.3 or later. She hands out tasks on stage and that side carries them out. When it finishes, gets stuck or dies, she tells the viewers. It starts only when you click 「让她玩」 (let her play) during a stream.
 
 | | Minecraft | RimWorld |
 |---|---|---|
 | **In the game** | [MaiCraftMod](https://github.com/Mai-with-u/MaiCraftMod) (GPL-3.0), Minecraft 1.21.1 | [ClaudeBridge](https://github.com/JoeOlmond/ClaudeBridge) (CC BY 4.0), 0.15 or later |
 | **What she controls** | One character, in a real game client | The whole colony. The game pauses while she thinks |
-| **Camera** | The character's own view | Moves and zooms by itself, or turn that off and do it yourself |
+| **Camera** | The character's own view | Moves by itself (the stock ClaudeBridge cannot zoom without a small change), or turn that off and do it yourself |
 | **Saves** | Start with a test world you have backed up | A separate save folder, where she only sees her own saves |
 | **Setup and tuning (ZH)** | [docs/minecraft.md](docs/minecraft.md) | [docs/rimworld.md](docs/rimworld.md) |
 
@@ -182,7 +184,7 @@ You download both mods yourself. None of their code is included here.
 
 Code, documents and artwork are released under the **[MIT License](LICENSE)**.
 
-The pacing for batching chat and filling silences follows the defaults of **[Amaidesu](https://github.com/Mai-with-u/Amaidesu)** (MIT). `qr.mjs`, which draws QR codes, comes from **[dsh-fish](https://github.com/mochi-fish/dsh-fish)** (MIT). [Bililive_dm](https://www.danmuji.org/) (弹幕姬), MaiCraftMod, ClaudeBridge and the Live2D components are installed by you and not distributed here. Their licenses are listed in **[THIRD-PARTY-NOTICES](THIRD-PARTY-NOTICES)**.
+The pacing for batching chat and filling silences follows the defaults of **[Amaidesu](https://github.com/Mai-with-u/Amaidesu)** (MIT). `qr.mjs`, which draws QR codes, comes from **[dsh-fish](https://github.com/mochi-fish/dsh-fish)** (MIT). [Bililive_dm](https://www.danmuji.org/) (弹幕姬), MaiCraftMod, ClaudeBridge and the Live2D components are installed by you and not distributed here. Their sources, and the licenses of the last three, are in **[THIRD-PARTY-NOTICES](THIRD-PARTY-NOTICES)**.
 
 This project is not affiliated with DeepSeek, DSH, Bilibili or Live2D.
 

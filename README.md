@@ -53,7 +53,7 @@
 - **弹幕是别人的话** —— 观众能喊，不能指挥。在她平时那条会话里播时，弹幕引起的那一轮不能读写文件、跑命令、上网、操作电脑。
 - **回得要快** —— 弹幕攒一小批再递给她，她边写，这边边切句、边合成、边放。要紧事和回观众的话能插到游戏闲话前面。
 - **出事停得下来** —— 「闭嘴」在控制台每一页都有：正在念的立刻停，排着的全扔。接上她平时那条会话的话，她自己也能屏蔽捣乱的人、能下播。
-- **说过什么都查得到** —— 每句话是被哪条弹幕引出来的、她想了多久、调了什么工具，播完都能翻，也能重听。
+- **说过什么都查得到** —— 每句话是被哪条弹幕引出来的、她想了多久、调了什么工具，播完都能翻，最近 5 场的还能重听。
 
 ## 🖥️ 舞台和控制台
 
@@ -107,11 +107,13 @@ dsh plugin --profile web add @mochi-fish/fish-live
 
 从仓库装，就把包名换成仓库目录的路径。
 
-**2. 先彩排一场。** 什么都不配就能试：语音是「嘟嘟声」，不用显卡；弹幕自己发。（DSH 0.2 上另开的会话封不住，开不了播，要先写 `session` 和 `apart: false`。）登录着 DSH 的浏览器打开 `/fish-live/panel/`：
+**2. 先彩排一场。** 什么都不配就能试：语音是「嘟嘟声」，不用显卡；弹幕自己发。有两种情况要先看第 3 步：桌面版的 DSH 浏览器登录不了，要先写 `port`；DSH 0.2 封不住另开的会话，要先写 `session`，写了就在她平时那条会话里播。
+
+登录着 DSH 的浏览器打开 `/fish-live/panel/`：
 
 1. 把「舞台页」的网址填进 OBS 的「浏览器」来源，1920×1080。网址里有钥匙，别贴给别人。
-2. 写交接单，勾上「我看过了，都可以公开讲」，点「开播」。
-3. 发几条模拟弹幕，或者打开「自动刷假弹幕」。
+2. 点「开播」，在「这场要讲什么」里写交接单，勾上「我看过了，都可以公开讲」，再点一次「开播」。
+3. 在底下选「模拟弹幕」，发几条，或者勾上「自动刷」。
 4. 出事就点「闭嘴」。
 
 只想在自己的浏览器里看一眼舞台，在网址后面加 `?preview`：没有声音，也不影响 OBS 那边的进度。
@@ -124,7 +126,7 @@ dsh plugin --profile web add @mochi-fish/fish-live
     session: 她平时那条会话的 id   # 不写就每场另开，只带交接单
     port: 39600                   # 另开一个只在本机的端口，桌面版的 DSH 要用
     tts:
-      engine: breeze              # 或 openai：收 /v1/audio/speech 的都行
+      engine: breeze              # 或 openai：收 /v1/audio/speech、回单声道 16 位 PCM 或 WAV 的
       url: http://127.0.0.1:17860/v1/audio/speech
       refAudio: /参考音/的/绝对路径.wav
       refText: 参考音里说的原话，一字不差
@@ -136,13 +138,13 @@ dsh plugin --profile web add @mochi-fish/fish-live
 
 ## 🎮 边播边玩
 
-动手的是另一条封好的会话，只多给那个游戏的几个工具。她在台上派活，那面去做；做完、卡住、死了，再由她讲给观众听。开播以后点「让她玩」才开始。
+动手的是另一条封好的会话，只多给那个游戏的工具，所以要 DSH 0.3 以上。她在台上派活，那面去做；做完、卡住、死了，再由她讲给观众听。开播以后点「让她玩」才开始。
 
 | | Minecraft | RimWorld |
 |---|---|---|
 | **游戏端** | [MaiCraftMod](https://github.com/Mai-with-u/MaiCraftMod)（GPL-3.0），Minecraft 1.21.1 | [ClaudeBridge](https://github.com/JoeOlmond/ClaudeBridge)（CC BY 4.0），0.15 以上 |
 | **她管什么** | 一个角色，操作的是真的游戏客户端 | 整个殖民地。她想的时候游戏暂停 |
-| **镜头** | 就是角色的视角 | 自动移动和缩放，也可以关掉自己来 |
+| **镜头** | 就是角色的视角 | 自动移动（原版 ClaudeBridge 不会缩放，要改一处），也可以关掉自己来 |
 | **存档** | 先用备份过的测试世界 | 单独一个存档文件夹，她只看得到自己存的档 |
 | **怎么装、怎么调** | [docs/minecraft.md](docs/minecraft.md) | [docs/rimworld.md](docs/rimworld.md) |
 
@@ -182,7 +184,7 @@ dsh plugin --profile web add @mochi-fish/fish-live
 
 代码、文档和配图用 **[MIT License](LICENSE)**。
 
-攒弹幕和冷场的节奏参考了 **[Amaidesu](https://github.com/Mai-with-u/Amaidesu)**（MIT）的缺省值。画二维码的 `qr.mjs` 取自 **[dsh-fish](https://github.com/mochi-fish/dsh-fish)**（MIT）。[弹幕姬](https://www.danmuji.org/)、MaiCraftMod、ClaudeBridge 和 Live2D 的组件都由使用者自己装，不随仓库分发，各自的许可见 **[THIRD-PARTY-NOTICES](THIRD-PARTY-NOTICES)**。
+攒弹幕和冷场的节奏参考了 **[Amaidesu](https://github.com/Mai-with-u/Amaidesu)**（MIT）的缺省值。画二维码的 `qr.mjs` 取自 **[dsh-fish](https://github.com/mochi-fish/dsh-fish)**（MIT）。[弹幕姬](https://www.danmuji.org/)、MaiCraftMod、ClaudeBridge 和 Live2D 的组件都由使用者自己装，不随仓库分发，出处和后三样的许可见 **[THIRD-PARTY-NOTICES](THIRD-PARTY-NOTICES)**。
 
 本项目与 DeepSeek、DSH 官方、哔哩哔哩和 Live2D 没有关系。
 
