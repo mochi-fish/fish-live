@@ -429,6 +429,11 @@ export function createShow(ctx, config, directory, { open = openSession, openGam
     await handBack()
   }
   let handing = Promise.resolve()
+  let noted = 0 // 下播以后补记过几条，控制台看它变了就去取
+  /** 场记写了什么、交没交到、她回了什么，记进那一场，控制台里看得到 */
+  function noteAfter(id, entry) {
+    try { archive.note(id, entry); noted++ } catch { error = '场记写不进盘。' }
+  }
   const waiting = new Set() // 递进去了、等过头还没答的场记：还排在她那边，别再递一份
   /** 把攒着的场记一份一份交回本体。交不成的留着，下次写开播单、或者插件再起来时再交 */
   function handBack() {
@@ -437,13 +442,25 @@ export function createShow(ctx, config, directory, { open = openSession, openGam
         if (item.id === archive.live?.id || waiting.has(item.id) || quitting) continue
         const { said, title, rehearsal } = await archive.spoken(item.id).catch(() => ({ said: [] }))
         if (said.length) {
-          const text = carryText({ title, rehearsal, text: item.text || linesText(said), dropped: item.dropped, missed: item.missed, handed: item.handed })
+          const wrote = item.text || linesText(said)
+          if (!item.handed) noteAfter(item.id, { type: 'recap', text: wrote, dropped: item.dropped, missed: item.missed })
+          const text = carryText({ title, rehearsal, text: wrote, dropped: item.dropped, missed: item.missed, handed: item.handed })
           carry.put(item.id, { handed: true }) // 先记下递过，重启以后也知道
           waiting.add(item.id)
-          await desk.think(text, {
+          const reply = await desk.think(text, {
             limited: true, ms: c.carryMs ?? 600_000, // carryMs 只给测试用
-            late(ok) { waiting.delete(item.id); if (ok) carry.drop(item.id) },
-          }).catch(err => { if (!err.expired) waiting.delete(item.id); throw err })
+            late(ok, wrote) {
+              waiting.delete(item.id)
+              if (!ok) return
+              noteAfter(item.id, { type: 'carried', text: wrote })
+              carry.drop(item.id)
+            },
+          }).catch(err => {
+            if (!err.expired) waiting.delete(item.id)
+            noteAfter(item.id, { type: 'stuck', text: err.message })
+            throw err
+          })
+          noteAfter(item.id, { type: 'carried', text: reply })
           waiting.delete(item.id)
         }
         carry.drop(item.id)
@@ -789,7 +806,7 @@ export function createShow(ctx, config, directory, { open = openSession, openGam
       show: show && { id: show.id, title: show.title, total: show.total, stats: { ...show.stats, people: undefined, minutes: undefined, first: undefined, reply: undefined, goals: undefined, tools: undefined } },
       now: new Date().toISOString(), rundown: rundown.state(), wrapping: wrap !== undefined, shut: [...new Map(shut.map(p => [p.user, { user: p.user, reason: p.reason, ...p.uid && { silenced: true } }])).values()], price, crowd,
       phase, error, demo: demo !== undefined, key, relayKey, engine: c.tts.engine === 'beep' ? 'beep' : c.tts.url,
-      layout, stage: live(), attached, apart: apartUsually, home: desk !== undefined, sealable, sheet: { text: sheetNow(), writing: drafting !== undefined, error: sheetError }, recapping: recapping !== undefined, wondering, sessionId: session?.id, thinking: thinking !== undefined,
+      layout, stage: live(), attached, apart: apartUsually, home: desk !== undefined, sealable, sheet: { text: sheetNow(), writing: drafting !== undefined, error: sheetError }, recapping: recapping !== undefined, noted, wondering, sessionId: session?.id, thinking: thinking !== undefined,
       handoff: existsSync(handoffFile) ? readFileSync(handoffFile, 'utf8') : '',
       pending: director?.pending ?? 0, backlog: voice?.backlog ?? 0,
       count: { ...director?.count, ...voice?.count }, tts: voice?.stats, recent, bili: bili.state(), silencer: silencer.state(), relay, game: { ...game.state(), kind: playing, name: GAMES[playing].name }, games: Object.entries(GAMES).map(([id, { name }]) => ({ id, name })), model: { cues: model?.cues ?? [], error: modelError },

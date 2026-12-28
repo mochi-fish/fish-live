@@ -9,6 +9,8 @@ import { clean, squash } from './text.mjs'
 const VERSION = 1 // tally 改了就加一，旧的统计会重算
 const PAGE = 400
 const minuteOf = (from, at) => Math.max(0, Math.floor((Date.parse(at) - from) / 60_000))
+// 下播以后才补记的，不算进这一场的时长
+const AFTER = new Set(['recap', 'carried', 'stuck'])
 const paid = new Set(['gift', 'guard', 'sc'])
 
 /** 场记 → 统计。边播边加，和播完以后重算的一样。 */
@@ -76,6 +78,7 @@ export function createTally() {
     },
     goal(e) { t.goals.push({ at: e.at, ability: e.ability, status: e.status, text: e.text }) },
     death() { t.deaths++ },
+    recap() { t.recap = 'given' }, carried() { t.recap = 'back' }, stuck() { t.recap = 'stuck' },
     segment(e) { t.segments.push({ at: e.at, title: e.title, minutes: e.minutes, by: e.by }) },
   }
   return {
@@ -83,15 +86,15 @@ export function createTally() {
     add(e) {
       from ??= Date.parse(e.at)
       t.start ??= e.at
-      t.end = e.at
+      if (!AFTER.has(e.type)) t.end = e.at
       if (Object.hasOwn(take, e.type)) take[e.type](e)
     },
   }
 }
 
 /** 列表里一行要的 */
-const brief = ({ start, end, rehearsal, said, events, fake, yuan, use }) => ({
-  start, end, said, yuan, chat: events.chat, tokens: Object.values(use).reduce((n, u) => n + (u ? u.in + u.out : 0), 0),
+const brief = ({ start, end, rehearsal, said, events, fake, yuan, use, recap }) => ({
+  recap, start, end, said, yuan, chat: events.chat, tokens: Object.values(use).reduce((n, u) => n + (u ? u.in + u.out : 0), 0),
   rehearsal: rehearsal || fake > 0 && fake >= events.chat + events.sc + events.guard + events.gift,
 })
 
@@ -177,6 +180,12 @@ export function createArchive(directory, { keepSounds = 5 } = {}) {
       live.tally.add(line)
       appendFileSync(file(live.id), JSON.stringify(line) + '\n', { mode: 0o600 })
       return line
+    },
+    /** 下播以后给那一场补记一条 */
+    note(id, entry) {
+      need(id)
+      if (!existsSync(file(id))) return
+      appendFileSync(file(id), JSON.stringify({ at: new Date().toISOString(), ...entry }) + '\n', { mode: 0o600 })
     },
     async end() {
       if (!live) return

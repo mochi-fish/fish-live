@@ -128,7 +128,7 @@ export function livePage(app, params) {
     const q = search.value.trim().toLowerCase()
     const list = shows.filter(s => (filter === 'all' || (filter === 'rehearsal') === s.rehearsal) && (!q || s.title.toLowerCase().includes(q)))
     showList.replaceChildren(...list.map(s => h('button.show', { type: 'button', 'aria-current': s.id === id ? 'true' : undefined, onclick: () => choose(s.live ? undefined : s.id) },
-      h('strong', {}, s.title), h('span.tags', {}, s.live && h('span.chip.bad', {}, '在播'), s.rehearsal && h('span.chip', {}, '彩排')),
+      h('strong', {}, s.title), h('span.tags', {}, s.live && h('span.chip.bad', {}, '在播'), s.rehearsal && h('span.chip', {}, '彩排'), s.recap && h('span.chip' + (s.recap === 'back' ? '.good' : ''), {}, s.recap === 'back' ? '场记已交回' : '场记还没交回')),
       h('small', {}, `${day(s.start)} ${hm(s.start)} – ${s.live ? '现在' : hm(s.end)}`),
       h('small', {}, `${s.live ? '' : '用时 ' + span(Date.parse(s.end) - Date.parse(s.start)) + ' · '}她说了 ${num(s.said)} 句`))),
     ...list.length ? [] : [h('p.empty', {}, shows.length ? '没有对得上的场次' : '还没播过。点「开播」试一场。')])
@@ -179,15 +179,22 @@ export function livePage(app, params) {
     } catch (err) { if (mine === loading) { entries = []; total = 0; draw(); toast(err.message, true) } }
   }
   let fetching = false
+  let seen = 0 // 补记的取到哪了
   async function more() {
-    if (fetching || !ready || !isLive() || !atEnd() || state.show.total <= total) return
+    if (fetching || !ready || !atEnd()) return
+    // 播完以后只在补记了场记时再取一次
+    const { noted } = state
+    if (isLive() ? state.show.total <= total : noted === seen) return
     fetching = true
     const mine = loading
     try {
       const page = await get('feed', { show: id, after: total })
       if (mine !== loading) return
+      seen = noted
+      if (!page.entries.length) return
       total = page.total
       append(page.entries)
+      if (!isLive()) showsAt = 0
     } catch { /* 下一秒再来 */ } finally { fetching = false }
   }
   async function older() {
@@ -386,7 +393,7 @@ export function livePage(app, params) {
       const mine = ++finding
       const found = await get('find', { show: id, q: query.value }).catch(err => ({ total: 0, hits: [], error: err.message }))
       if (mine !== finding) return
-      const WORD = { say: '她', event: '观众', step: '思考', tool: '工具', ask: '递给她', order: '派活', goal: '游戏', game: '游戏', tell: '你' }
+      const WORD = { say: '她', event: '观众', step: '思考', tool: '工具', ask: '递给她', order: '派活', goal: '游戏', game: '游戏', tell: '你', recap: '场记', carried: '她回' }
       hits.hidden = false
       fill(hits, h('small', {}, found.error ?? (found.total ? `找到 ${found.total} 条${found.total > found.hits.length ? `，列出前 ${found.hits.length} 条` : ''}` : '没找到')),
         ...found.hits.map(x => h('button', { type: 'button', onclick() {
