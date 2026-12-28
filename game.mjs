@@ -1,6 +1,6 @@
 import { createMaicraft } from './maicraft.mjs'
 import { openSession } from './session.mjs'
-import { clean } from './text.mjs'
+import { clean, MUTED } from './text.mjs'
 
 // 她在 Minecraft 里动手的那一面。直播会话只管说话，一个工具也没有；
 // 这里另开一条同样封好的会话，只给 MaiCraft 的几个工具。两边只传文字：
@@ -22,7 +22,7 @@ export const PLAY = {
 const TOOLS = ['observe', 'lookup', 'execute', 'goal'] // events 由这里读，不给她
 
 /** 说话的那一面要知道的。写在一直带着的地方，不跟着每条消息重复 */
-export const GAME_RULE = '【游戏】开头的是你自己在游戏里的新情况，像边玩边跟朋友聊那样讲一两句：挑最有意思的说，说说你怎么想，别照着念，讲过的别换个说法再讲，情况和刚才说的不一样了就说变了。没做成的别说成做成了，没告诉你的别编。观众的点子觉得好玩可以采纳。'
+export const GAME_RULE = '【游戏】开头的是你自己在游戏里的新情况，像边玩边跟朋友聊那样讲一两句：挑最有意思的说，说说你怎么想，别照着念，讲过的别换个说法再讲，情况和刚才说的不一样了就说变了。没做成的别说成做成了，没告诉你的别编。观众的点子觉得好玩可以采纳。同时有观众的话，先回观众再讲游戏，除非正出着大事。'
 
 export const PLAYER = `你是大肥鱼，正在直播玩 Minecraft。你是动手的那一面：用工具操作游戏里的角色。说话的那一面也是你，她在直播间聊天，把想做的事写给你，你做完了告诉她。
 
@@ -467,7 +467,7 @@ export function createGame(ctx, { url = 'http://127.0.0.1:8766/mcp', dir, blocke
     async type(text) {
       text = String(text ?? '').trim()
       if (!text) return '没发出去：没写要说什么。'
-      if (phase === 'held') return '没发出去：主人按了闭嘴。'
+      if (phase === 'held') return '没发出去：' + MUTED
       let taken = false // 游戏收下了
       try {
         const { ok, data, error: refused } = await mod.call('execute', { goal: { ability: 'maicraft:chat', purpose: '在公屏说话', parameters: { message: text } } })

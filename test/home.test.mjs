@@ -9,6 +9,7 @@ import { SAY } from '../attach.mjs'
 import { answerText, carryText, checkRecap, guestsOf, linesText, peekText, recapText, sheetDiff } from '../home.mjs'
 import { openSession } from '../session.mjs'
 import { ASK, createShow } from '../show.mjs'
+import { mockClaudeBridge } from './mock-claudebridge.mjs'
 
 const until = async (ok, what) => {
   for (let i = 0; i < 500; i++) { if (await ok()) return; await delay(10) }
@@ -37,7 +38,7 @@ test('场记：答应过的要对得上她念过的原话', () => {
   assert.match(text, /- 房子没盖完$/)
   assert.ok(!/我送你|随便|没写原话/.test(text))
   // 写「没有」不算对不上
-  for (const none of ['没有', '- 这场没新答应的。', '（无）', '- 没答应什么']) assert.equal(checkRecap('答应过的：\n' + none, said).dropped, 0, none)
+  for (const none of ['没有', '- 这场没新答应的。', '（无）', '- 没有正经答应的', '- 没答应什么']) assert.equal(checkRecap('答应过的：\n' + none, said).dropped, 0, none)
   for (const bad of ['- 没有显卡就送一张', '- 没有了 ←「送你一张显卡」']) assert.equal(checkRecap('答应过的：\n' + bad, said).dropped, 1, bad)
   assert.match(linesText(['一', '二']), /- 一\n- 二$/)
   assert.ok(linesText(Array.from({ length: 2000 }, (_, i) => '这是第' + i + '句话')).length < 6000)
@@ -59,7 +60,7 @@ test('看一眼台上：时间、环节、游戏，屏蔽了的不算', () => {
     e(0, 'start'), e(60, 'event', { user: '甲', kind: 'chat', text: '秘密' }), e(61, 'event', { user: '乙', kind: 'chat', shut: true }), e(90, 'say', { text: '早呀' }), e(119, 'say', { text: '好', by: 'owner' }),
   ] }, Date.parse(at(120)))
   assert.equal(text, `正在直播，这场叫"挖矿"，播了 2 分钟，在另一条会话里，台上的也是你。
-主人按了闭嘴，现在不出声。
+控制台按了闭嘴，台上暂时静音，不一定是你说错了什么。等恢复了再说。
 现在的环节：唱歌
 在玩 Minecraft，手上在做：砍树，后面排着：造船。
 台上的你有件事想不起来，正在问你："甲是谁"
@@ -112,7 +113,7 @@ function stage() {
 }
 
 function build(t, h, s, dir = temp(t), config = {}) {
-  const show = createShow(h.ctx, { session: 's', apart: true, minSentence: 2, pace: { quietMs: 0 }, ...config }, dir, { open: s.open })
+  const show = createShow(h.ctx, { session: 's', minSentence: 2, pace: { quietMs: 0 }, ...config }, dir, { open: s.open, openGame: s.openGame })
   t.after(() => show.close())
   show.join((type, d) => { if (type === 'line') setTimeout(() => show.ended(d.id), 5) }, false)
   return show
@@ -156,6 +157,14 @@ test('另开会话：她自己写开播单，播着问本体，下播把场记�
   assert.match(back, /没提到、但说过话的还有 "甲"/)
   assert.ok(s.over)
   assert.equal(readFileSync(join(dir, 'carry.json'), 'utf8'), '[]')
+  // 控制台里看得到写了什么、她回了什么，也不把这一场拉长
+  const [it] = await show.archive.list()
+  assert.equal(it.recap, 'back')
+  const { entries } = await show.archive.feed(it.id)
+  assert.deepEqual(entries.slice(-3).map(e => e.type), ['stop', 'recap', 'carried'])
+  assert.match(entries.at(-2).text, /- 唱歌/)
+  assert.deepEqual([entries.at(-2).dropped, entries.at(-2).missed, entries.at(-1).text], [1, ['甲'], '记下了，玩得很开心。'])
+  assert.equal(it.end, entries.at(-3).at)
 })
 
 test('开播单能先写好再改；她写不出来就不开播', async t => {
@@ -255,6 +264,36 @@ test('主人在平时那条会话里交代的，传给台上；叫下播也先�
   await until(() => !show.state().recapping, '场记交回') // 不然删临时目录时它还在写
 })
 
+test('缺省就另开会话播，配置和开播时都能改回去', async t => {
+  const show = build(t, host(answers), stage())
+  assert.deepEqual([show.state().apart, show.state().attached], [true, false])
+  await show.start({ handoff: '', apart: false })
+  assert.deepEqual([show.state().apart, show.state().attached], [true, true]) // 只改这一场
+  assert.equal(build(t, host(answers), stage(), undefined, { apart: false }).state().apart, false)
+})
+
+test('另开会话播 RimWorld：台上和平时那条会话都能派活，进展只讲给台上', async t => {
+  const mod = await mockClaudeBridge()
+  t.after(() => mod.close())
+  const h = host(answers)
+  const s = stage()
+  const orders = []
+  let on
+  s.openGame = async (_ctx, o) => { on = o.on; return { id: 'g', async say(turn, text) { orders.push(text); s.game = turn }, async cancel() {}, async close() {} } }
+  const show = build(t, h, s, temp(t), { rimworld: { url: mod.url, startMs: 0, pollMs: 5, restMs: 5 }, pace: { quietMs: 0, replyGapMs: 0 } })
+  await show.start({ handoff: '' })
+  await show.play(true, 'rimworld')
+  await until(() => orders.length, '动手的那面开始')
+  on.step(s.game); on.text(s.game, '先盖屋子'); on.end(s.game, 'completed')
+  await until(() => s.said.some(x => x.includes('- 先盖屋子')), '进展讲给台上')
+  assert.ok(!h.sent.some(x => x.includes('先盖屋子')))
+  assert.match(await h.tools.find(x => x.name === 'mc_do').execute({ task: '去钓鱼' }, { agent: h.agent, callId: 'x', concludeTurn() {} }), /也跟台上的你说了/)
+  await until(() => orders.some(x => x.includes('去钓鱼')), '平时那条派的活')
+  await until(() => s.said.some(x => x.includes('去钓鱼')), '台上知道派了活')
+  await show.stop()
+  await until(() => !show.state().recapping, '场记交回')
+})
+
 test('本体也没想起来的，递回去时写明不能说成没有', () => {
   assert.match(answerText('要还谁一下', '要还的是那一棍，记不清是谁了。'), /说：要还的是那一棍[\s\S]*没想起来的那部分只能说「我记不清了」/)
   assert.doesNotMatch(answerText('喜欢什么颜色', '喜欢蓝色。'), /记不清/)
@@ -283,6 +322,7 @@ test('场记没写成、没交成：留在盘上，下次写开播单之前拿�
   await until(() => !show.state().recapping, '试过了')
   assert.match(show.state().error, /场记还没交回/)
   assert.equal(JSON.parse(readFileSync(join(dir, 'carry.json'), 'utf8')).length, 1)
+  assert.equal((await show.archive.list())[0].recap, 'stuck')
   await show.close()
 
   silent = false
@@ -291,6 +331,8 @@ test('场记没写成、没交成：留在盘上，下次写开播单之前拿�
   await again.draft('')
   assert.match(h.sent[0], /场记没写成[\s\S]*- 大家好，下次给你们唱歌。/)
   assert.match(h.sent[1], /写给那边的自己/)
+  const [it] = await again.archive.list()
+  assert.deepEqual((await again.archive.feed(it.id)).entries.slice(-3).map(e => e.type), ['recap', 'stuck', 'carried'])
   assert.equal(readFileSync(join(dir, 'carry.json'), 'utf8'), '[]')
   // 文件坏了不耽误开
   writeFileSync(join(dir, 'carry.json'), '{')
@@ -314,6 +356,7 @@ test('场记递了没等到答：不再递第二份，晚到的答案也算收�
   assert.equal(JSON.parse(readFileSync(file, 'utf8')).length, 1)
   h.release()
   await until(() => readFileSync(file, 'utf8') === '[]', '晚到的答案也算')
+  assert.equal((await show.archive.list())[0].recap, 'back')
 
   await show.start({ handoff: '聊颜色' })
   await until(() => show.state().recent.some(r => r.type === 'say'), '第二场出声')

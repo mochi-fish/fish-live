@@ -37,7 +37,9 @@ export async function mockClaudeBridge({ port = 0, where = 'colony' } = {}) {
     if (name === 'go_to_main_menu') { m.where = 'menu'; return 'Going to the main menu.' }
     if (name === 'list_colonists') return JSON.stringify(m.people)
     if (name === 'list_windows') return JSON.stringify(m.windows.map((type, index) => ({ index, type })))
-    if (name === 'close_dialog') { m.windows.splice(args.index, 1); return 'Closed' }
+    if (name === 'close_dialog') {
+      if (m.oldBridge && /MainTab/.test(m.windows[args.index])) throw new Error('Refusing to close')
+      m.windows.splice(args.index, 1); return 'Closed' }
     if (name === 'draft' && args.pawn !== '小鱼') throw new Error('No colonist named ' + args.pawn)
     return JSON.stringify({ did: name })
   }

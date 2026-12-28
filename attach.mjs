@@ -46,7 +46,7 @@ const sayTool = (cues, execute) => ({
 
 const doTool = execute => ({
   name: DO,
-  description: `玩游戏时让自己动手去做一件事。玩 Minecraft 是让你的角色去做，比如「砍几棵树，做一把木镐」；玩 RimWorld 是管整个殖民地，比如「先盖一间有床的屋子」。调用了才会真的去做，光说不算；一次一件，做完、卡住会告诉你。观众看不到这里写的，要边做边讲，就在同一次回复里和 ${SAY} 一起调用。在公屏打字用 ${TYPE}。没在玩就别用。`,
+  description: `玩游戏时让自己动手去做一件事。玩 Minecraft 是让你的角色去做，比如「砍几棵树，做一把木镐」；玩 RimWorld 是管整个殖民地，比如「先盖一间有床的屋子」。调用了才会真的去做，光说不算，嘴上答应了谁就在同一次回复里调用；一次一件，做完、卡住会告诉你。观众看不到这里写的，要边做边讲，就在同一次回复里和 ${SAY} 一起调用。在公屏打字用 ${TYPE}。没在玩就别用。`,
   parameters: { type: 'object', properties: { task: { type: 'string', description: '要做什么，一句大白话。急着换掉手上的事就写明「别做了，换这个」' } }, required: ['task'], additionalProperties: false },
   output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] },
   execute,
@@ -268,7 +268,7 @@ export function attach(ctx, { sessionId: id, cues, on }) {
     /**
      * 另开会话播时：递一段给她，不念，等她答完，返回她写的正文。她在忙别的就排着等。
      * limited：里面可能有观众的话，那一轮只能翻记忆、记事情。
-     * late(答成没有)：等过头（抛的错带 expired）以后她才答完时叫一次。递进去的话收不回来，还排着。
+     * late(答成没有, 她写的)：等过头（抛的错带 expired）以后她才答完时叫一次。递进去的话收不回来，还排着。
      */
     async think(text, { limited = false, ms = 180_000, late } = {}) {
       let timer
@@ -278,7 +278,7 @@ export function attach(ctx, { sessionId: id, cues, on }) {
           timer = setTimeout(() => { expired = true; reject(Object.assign(new Error('等太久了，她可能在忙别的。'), { expired })) }, ms)
           const done = (reason, wrote) => {
             const ok = reason === 'completed' && Boolean(wrote)
-            if (expired) late?.(ok)
+            if (expired) late?.(ok, wrote)
             else if (ok) resolve(wrote)
             else reject(new Error('没答完：' + reason))
           }

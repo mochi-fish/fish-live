@@ -50,7 +50,9 @@ export function splitter({ min, max }, emit, order = () => {}) {
   let marks = []
   const put = raw => {
     raw = raw.replace(MARK, (_, name) => { marks.push(name.trim()); return '' })
-    const text = clean(raw.replace(/[*_`#>~]/g, ''), Infinity)
+    let text = clean(raw.replace(/[*_`#>~]/g, ''), Infinity)
+    // 模型有时在最前面写个 true，不是要说的话
+    if (!used) text = text.replace(/^(?:true|false|null)(?!\s*[a-z0-9])[\s\p{P}]*/iu, '')
     if (!/[\p{L}\p{N}]/u.test(text)) return // 光有标记没有话：留给下一句
     const mine = marks
     marks = []
@@ -94,3 +96,6 @@ export function splitter({ min, max }, emit, order = () => {}) {
     },
   }
 }
+
+/** 闭嘴时告诉她的话。只说「主人按了闭嘴」，她会以为自己讲错了什么 */
+export const MUTED = '控制台按了闭嘴，台上暂时静音，不一定是你说错了什么。等恢复了再说。'

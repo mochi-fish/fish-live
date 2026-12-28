@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
-import { squash } from './text.mjs'
+import { MUTED, squash } from './text.mjs'
 
 // 另开会话播的时候，直播那条会话（现场）和她平时那条大会话（本体）之间递的几样东西：
 // 开播单（本体写，开播时带过去）、问本体（播着想不起来的事）、场记（现场写，下播后交回来）。
@@ -77,7 +77,7 @@ ${vows.map(line => '- ' + line).join('\n')}` : ''}`
 }
 
 // 「没有」「这场没新答应的」：不是漏了原话的承诺
-const NONE = /^[\s\-*•（(]*(?:这场|本场|今天)?(?:也)?(?:都)?(?:没有?|无|暂无|没什么)(?:新)?(?:答应|承诺|什么|了|的|过|$|[。，）)])/
+const NONE = /^[\s\-*•（(]*(?:这场|本场|今天)?(?:也)?(?:都)?(?:没有?|无|暂无|没什么)(?:新|正经|正式|明确|特别|真正|具体)*(?:答应|承诺|什么|了|的|过|$|[。，）)])/
 const PROMISE = /←\s*[「『“"](.+)[」』”"]\s*$/
 
 /** 场记里带原话的行，逐条和念出口的话对。said 是这场念过的每一句。返回 { text, dropped } */
@@ -124,7 +124,7 @@ export function peekText({ phase, title, apart, wrapping, segment, game, wonderi
   const when = e => ago(Math.max(0, now - Date.parse(e.at)))
   return [
     `正在直播${title ? `，这场叫${JSON.stringify(title)}` : ''}${started ? `，播了 ${Math.round((now - Date.parse(started.at)) / 60_000)} 分钟` : ''}，${apart ? '在另一条会话里，台上的也是你' : '就在这条会话里'}。`,
-    phase === 'muted' && '主人按了闭嘴，现在不出声。',
+    phase === 'muted' && MUTED,
     wrapping && '正在道别，说完就下播。',
     segment && `现在的环节：${segment}`,
     game && `在玩 ${game.name}${game.doing ? `，手上在做：${game.doing}` : ''}${game.queued?.length ? `，后面排着：${game.queued.join('、')}` : ''}。`,
