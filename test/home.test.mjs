@@ -38,7 +38,7 @@ test('场记：答应过的要对得上她念过的原话', () => {
   assert.match(text, /- 房子没盖完$/)
   assert.ok(!/我送你|随便|没写原话/.test(text))
   // 写「没有」不算对不上
-  for (const none of ['没有', '- 这场没新答应的。', '（无）', '- 没答应什么']) assert.equal(checkRecap('答应过的：\n' + none, said).dropped, 0, none)
+  for (const none of ['没有', '- 这场没新答应的。', '（无）', '- 没有正经答应的', '- 没答应什么']) assert.equal(checkRecap('答应过的：\n' + none, said).dropped, 0, none)
   for (const bad of ['- 没有显卡就送一张', '- 没有了 ←「送你一张显卡」']) assert.equal(checkRecap('答应过的：\n' + bad, said).dropped, 1, bad)
   assert.match(linesText(['一', '二']), /- 一\n- 二$/)
   assert.ok(linesText(Array.from({ length: 2000 }, (_, i) => '这是第' + i + '句话')).length < 6000)
@@ -157,6 +157,14 @@ test('另开会话：她自己写开播单，播着问本体，下播把场记�
   assert.match(back, /没提到、但说过话的还有 "甲"/)
   assert.ok(s.over)
   assert.equal(readFileSync(join(dir, 'carry.json'), 'utf8'), '[]')
+  // 控制台里看得到写了什么、她回了什么，也不把这一场拉长
+  const [it] = await show.archive.list()
+  assert.equal(it.recap, 'back')
+  const { entries } = await show.archive.feed(it.id)
+  assert.deepEqual(entries.slice(-3).map(e => e.type), ['stop', 'recap', 'carried'])
+  assert.match(entries.at(-2).text, /- 唱歌/)
+  assert.deepEqual([entries.at(-2).dropped, entries.at(-2).missed, entries.at(-1).text], [1, ['甲'], '记下了，玩得很开心。'])
+  assert.equal(it.end, entries.at(-3).at)
 })
 
 test('开播单能先写好再改；她写不出来就不开播', async t => {
@@ -314,6 +322,7 @@ test('场记没写成、没交成：留在盘上，下次写开播单之前拿�
   await until(() => !show.state().recapping, '试过了')
   assert.match(show.state().error, /场记还没交回/)
   assert.equal(JSON.parse(readFileSync(join(dir, 'carry.json'), 'utf8')).length, 1)
+  assert.equal((await show.archive.list())[0].recap, 'stuck')
   await show.close()
 
   silent = false
@@ -322,6 +331,8 @@ test('场记没写成、没交成：留在盘上，下次写开播单之前拿�
   await again.draft('')
   assert.match(h.sent[0], /场记没写成[\s\S]*- 大家好，下次给你们唱歌。/)
   assert.match(h.sent[1], /写给那边的自己/)
+  const [it] = await again.archive.list()
+  assert.deepEqual((await again.archive.feed(it.id)).entries.slice(-3).map(e => e.type), ['recap', 'stuck', 'carried'])
   assert.equal(readFileSync(join(dir, 'carry.json'), 'utf8'), '[]')
   // 文件坏了不耽误开
   writeFileSync(join(dir, 'carry.json'), '{')
@@ -345,6 +356,7 @@ test('场记递了没等到答：不再递第二份，晚到的答案也算收�
   assert.equal(JSON.parse(readFileSync(file, 'utf8')).length, 1)
   h.release()
   await until(() => readFileSync(file, 'utf8') === '[]', '晚到的答案也算')
+  assert.equal((await show.archive.list())[0].recap, 'back')
 
   await show.start({ handoff: '聊颜色' })
   await until(() => show.state().recent.some(r => r.type === 'say'), '第二场出声')
