@@ -452,8 +452,10 @@ export function createShow(ctx, config, directory, { open = openSession, openGam
   /** 把攒着的场记一份一份交回本体。交不成的留着，下次写开播单、或者插件再起来时再交 */
   function handBack() {
     return handing = handing.catch(() => {}).then(async () => {
-      for (const item of carry.list) {
-        if (item.id === archive.live?.id || waiting.has(item.id) || quitting) continue
+      for (const { id } of carry.list) {
+        const item = carry.list.find(x => x.id === id)
+        if (!item) continue // 等上一份的时候，这份晚到、交成了
+        if (id === archive.live?.id || waiting.has(id) || quitting) continue
         const { said, title, rehearsal } = await archive.spoken(item.id).catch(() => ({ said: [] }))
         if (said.length) {
           const wrote = item.text || linesText(said)

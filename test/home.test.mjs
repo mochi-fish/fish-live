@@ -82,7 +82,7 @@ function host(answer) {
       const answerNow = () => {
         emit('turn/start'); emit('user/message', m); emit('step/start')
         h.during?.(text)
-        const wrote = answer(text)
+        const wrote = h.failing ? undefined : answer(text)
         if (wrote) emit('assistant/message', { message: { content: [{ type: 'text', text: wrote }] } })
         emit('turn/end', { reason: wrote ? { kind: 'completed' } : { kind: 'error', error: { message: h.wrong } } })
       }
@@ -426,6 +426,30 @@ test('场记递了没等到答：不再递第二份，晚到的答案也算收�
   assert.match(recaps()[2], /可能交过一次/)
   assert.doesNotMatch(recaps()[1], /可能交过一次/)
   assert.equal(readFileSync(file, 'utf8'), '[]')
+})
+
+test('两场的场记前后脚交：等着的那份在别处交成了，不再交一遍', async t => {
+  const h = host(answers)
+  const dir = temp(t)
+  mkdirSync(join(dir, 'shows'))
+  const left = ['甲场', '乙场'].map((text, i) => ({ id: `2026-01-0${i + 1}T10-00-00-000Z`, text }))
+  writeFileSync(join(dir, 'carry.json'), JSON.stringify(left))
+  for (const { id } of left) writeFileSync(join(dir, 'shows', id + '.jsonl'), ['start', 'say', 'stop'].map(type => JSON.stringify({ at: '2026-01-01T10:00:00.000Z', type, ...type === 'say' && { text: '大家好呀' } }) + '\n').join(''))
+  h.hold = text => /下面是场记/.test(text)
+  const recaps = () => h.sent.filter(h.hold).map(x => /甲场/.test(x) ? '甲' : '乙')
+  const show = build(t, h, stage(), dir, { carryMs: 100, lateMs: 3_600_000 })
+  await show.draft('') // 甲等过头
+  const first = h.release
+  await show.draft('') // 乙也等过头
+  const second = h.release
+  assert.deepEqual(recaps(), ['甲', '乙'])
+  h.failing = true; first(); h.failing = false // 甲那一轮出错了
+  const drafting = show.draft('')
+  await until(() => recaps().length === 3, '甲再交')
+  second() // 等甲的时候，乙晚到了
+  h.release()
+  await drafting
+  assert.deepEqual([recaps(), readFileSync(join(dir, 'carry.json'), 'utf8')], [['甲', '乙', '甲'], '[]'])
 })
 
 test('接口报错的原文只写在控制台上，不递给台上的她', async t => {

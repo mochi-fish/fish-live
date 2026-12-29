@@ -481,6 +481,19 @@ test('DSH 重开以后她住进新会话，旧的那条里排着的又跑起来�
     owner.event(id, 'user/message', { source: { kind: 'retry', rpcId: 'desk-r' } })
     strict(owner, id, '重试')
   }
+  // 崩了重开，先跑完了排着的别的，再接着跑崩的时候那一轮：照崩的时候那一轮算
+  for (const id of ['a', 'b']) {
+    const { h } = open() // 崩的时候在答弹幕，后面排着主人一句
+    h.turn(id, 'desk-3'); assert.ok(h.allow(id, 'bash')); h.end(id)
+    again(h, id, 'session-auto-resume'); strict(h, id, '接着答弹幕 ' + id)
+    h.turn(id, 'desk-4'); h.end(id)
+    const { h: next } = open() // 崩的时候在做主人的活，后面排着场记
+    next.turn(id, recap); assert.ok(!next.allow(id, 'bash')); next.end(id)
+    again(next, id, 'session-auto-resume')
+    assert.ok(next.allow(id, 'bash'), '接着做主人的活 ' + id)
+    if (id === 'a') assert.doesNotMatch(await next.use(id, SAY, { text: '活干完啦' }), /另一条会话里的你/)
+    next.end(id)
+  }
   writeFileSync(file, '{')
   assert.doesNotThrow(open)
 })

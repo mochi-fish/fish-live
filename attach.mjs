@@ -33,8 +33,9 @@ function tagsOf(rpc) {
   const kind = OURS.exec(rpc)?.[1]
   return { guest: CROWD.test(rpc), game: kind === 'g' || GAMED.test(rpc), home: kind === 'h' || kind === 'q', limited: kind === 'h' }
 }
-// 没答成，主人点「重试」，或者 DSH 自己接着跑：新的一轮里没有话，是谁引起的照上一轮算
-const AGAIN = new Set(['retry', 'session-auto-resume'])
+// 没答成，主人点了「重试」（排着队时点不了）：新的一轮里没有话，是谁引起的照上一轮算。
+// DSH 崩了重开、自己接着跑的，照崩的时候在跑的那一轮算：它排在队尾，中间可能先跑完了别的
+const RETRY = 'retry', RESUME = 'session-auto-resume'
 export const LOST = '话没递到她眼前。可能是她平时那条会话收起来了，或者排着的时候删掉了。'
 const GATE = Symbol.for('fish-ledger/bridge-gate')
 // 观众引起的那几轮最多能用这些：@mochi-fish/audience 的表里不看参数就放的。那道门可以再收紧，放不宽。
@@ -146,6 +147,7 @@ export function attach(ctx, { sessionId, cues, on, recall = [], idle = () => tru
   const strays = new Map() // 别的会话里正在跑的、以前递的话引起的那几轮，只为守门：会话 id → 样子同上
   let limits = {} // 每条会话最近一轮的限：会话 id → { guest, game, foreign, home, limited }，都没有的不记
   if (file) try { limits = { ...JSON.parse(readFileSync(file, 'utf8')) } } catch { /* 没有，或者写坏了 */ }
+  const left = { ...limits } // 起来的时候读到的：上次停的时候各条会话在跑什么
   const running = new Set() // 正在答的会话，不管是不是这条
   let seq = 0
   let thoughts = 0
@@ -323,6 +325,8 @@ export function attach(ctx, { sessionId, cues, on, recall = [], idle = () => tru
     if (foreign) r.others = r.foreign = true
     if (home || limited) r.home = { limited: limited || r.home?.limited, done: r.home?.done ?? [] }
   }
+  /** 接着跑以前那一轮的，那一轮是怎么限的 */
+  const again = (sid, kind, r) => kind === RETRY ? r.before : kind === RESUME ? left[sid] : undefined
   /** 记下这一轮的限，下一轮是「重试」就照着来。平时每轮都一样，有变化才写盘 */
   function remember(sid, { guest, game, foreign, home }) {
     const next = JSON.stringify({ ...guest && { guest: true }, ...game && { game: true }, ...foreign && { foreign: true }, ...home && { home: true }, ...home?.limited && { limited: true } })
@@ -338,7 +342,7 @@ export function attach(ctx, { sessionId, cues, on, recall = [], idle = () => tru
     else if (event.type === 'user/message' && strays.has(sid)) {
       const { rpcId: rpc, kind } = event.data?.source ?? {}
       const now = strays.get(sid)
-      if (AGAIN.has(kind)) limit(now, now.before)
+      limit(now, again(sid, kind, now))
       limit(now, tagsOf(rpc))
       remember(sid, now)
     }
@@ -348,7 +352,7 @@ export function attach(ctx, { sessionId, cues, on, recall = [], idle = () => tru
     else if (event.type === 'step/start' && round) Object.assign(round, { attempt: undefined, spoke: false, repeat: false })
     else if (event.type === 'user/message' && round) {
       const { rpcId: rpc, kind } = event.data?.source ?? {}
-      if (AGAIN.has(kind)) limit(round, round.before)
+      limit(round, again(id, kind, round))
       // 群里、来客的话引起的那一轮，不替他们往直播间里说
       const theirs = OTHERS.test(rpc) || guests.has(rpc)
       if (theirs) round.others = true
