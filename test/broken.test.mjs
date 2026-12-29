@@ -13,6 +13,7 @@ import { loadModel } from '../live2d.mjs'
 import { createMaicraft } from '../maicraft.mjs'
 import { RIM_PLAYER } from '../rimworld.mjs'
 import { browse, createServices } from '../services.mjs'
+import { ttsOf } from '../show.mjs'
 
 // 缺东西、写错了的时候：照样能用的要能用，用不了的要说清哪里不对、怎么补。
 
@@ -94,6 +95,14 @@ test('配置里只写了键没写值：当没写，照常起来', async t => {
   const state = await h.ask('state')
   assert.deepEqual([state.code, state.engine, state.error, state.services.error], [200, 'beep', undefined, undefined])
   assert.deepEqual(h.warned, [])
+  // 写了 tts、里面一样都没写值，也一样；写了一部分的，照样说缺什么
+  for (const tts of [{}, { engine: null }, { engine: '', url: null, body: null }]) {
+    const { engine, error } = await boot(t, { tts }).ask('state')
+    assert.deepEqual([engine, error], ['beep', undefined], JSON.stringify(tts))
+    assert.equal(ttsOf(tts).engine, 'beep') // 电话用的也是这一份
+  }
+  assert.match((await boot(t, { tts: { engine: null, bufferMs: 500 } }).ask('state')).error, /tts\.url 没写对/)
+  assert.equal(ttsOf({ url: 'http://127.0.0.1:1/' }).engine, undefined) // 只写 url 的，按 OpenAI 那种接口用
 })
 
 test('配了通话，services 又没写成列表：照样说哪里不对', async t => {

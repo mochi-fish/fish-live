@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -130,6 +130,7 @@ test('语音队列：先别念下一句；还剩多久；清掉时说清念到�
 test('听写：只连本机；没开、出错都说清楚；只有标点当没说', async t => {
   assert.throws(() => createEars({ url: 'http://example.com:17870/' }), /本机/)
   await assert.rejects(createEars({ url: 'http://127.0.0.1:1/' }).check(), /听写没开着/)
+  for (const url of [null, '']) assert.doesNotThrow(() => createEars({ url, ms: null })) // 只写了键没写值，当没写
   let answer = [200, { text: ' 你好呀。 ' }]
   const got = []
   const port = await listen(t, async (req, res) => {
@@ -153,7 +154,7 @@ test('通话页：只认自己那把钥匙；别的网站发不进来；声音�
   const show = createShow({}, {}, join(dir, 'live'))
   const said = []
   const call = createCall({}, { tts: { engine: 'beep' } }, join(dir, 'call'), {
-    desk: { think: async () => '我是大肥鱼。' }, ears: { async check() {}, hear: async pcm => pcm.toString() },
+    desk: { here() {}, think: async () => '我是大肥鱼。' }, ears: { async check() {}, hear: async pcm => pcm.toString() },
     open: async (_ctx, o) => ({ async say(turn, text) { said.push(text); o.on.text(turn, '喂，主人。'); o.on.end(turn, 'completed') }, async cancel() {}, async close() {} }),
   })
   t.after(() => Promise.all([call.close(), show.close()]))
@@ -229,4 +230,75 @@ test('打电话和直播不能同时来；通话没配好不耽误直播', async
   const res = { writeHead(code) { this.code = code }, end(text) { body = JSON.parse(text) } }
   await routes['/fish-live/panel'].handler({ method: 'GET', url: '/fish-live/panel/state', headers: {} }, res, { signal: { aborted: false }, principal: { kind: 'owner' } })
   assert.match(body.phone.error, /先在配置里写 session/)
+})
+
+/** 真的 apply()，假的宿主：她平时那条会话一直不答，所以电话停在响铃、开播停在写开播单 */
+async function plugged(t) {
+  const [home, fish] = [temp(t), temp(t)]
+  for (const [name, value] of [['DSH_HOME', home], ['DSH_FISH_HOME', fish]]) {
+    const before = process.env[name]
+    process.env[name] = value
+    t.after(() => { if (before === undefined) delete process.env[name]; else process.env[name] = before })
+  }
+  const ears = await listen(t, (_req, res) => res.end('ok'))
+  const h = { home, routes: {}, guards: [], sent: [] }
+  const agent = { session: { id: 'main', header: { cwd: '/x' } }, ctx: { tools: { register: () => () => {} } }, inbox: { nextTurn: [], nextStep: [] }, followup(m) { h.sent.push(m); this.inbox.nextTurn.push(m) } }
+  const services = {
+    sessionController: { async list() { return { items: [{ sessionId: 'main' }] } }, async resolveAgent() { return { agent } }, async cancel() {} },
+    agents: { list: () => [], get: id => id === 'main' ? agent : undefined },
+  }
+  const offs = []
+  const hooks = {}
+  const ctx = {
+    get: name => services[name], on(name, f) { (hooks[name] ??= []).push(f); return () => {} }, emit() {}, effect: fn => offs.push(fn()), inject: (_names, fn) => fn(ctx), logger: () => ({ warn: assert.fail }),
+    tools: { guard: f => { h.guards.push(f); return () => {} }, setRoot() {} },
+    webServer: { register: r => { h.routes[r.path] = r; return () => {} } },
+  }
+  apply(ctx, { session: 'main', call: { ears: { url: `http://127.0.0.1:${ears}/` } } })
+  t.after(async () => { for (const off of offs.reverse()) await off?.() })
+  /** 把排着的话都删掉：等着的马上知道 */
+  h.drop = () => {
+    agent.inbox.nextTurn = []
+    for (const f of hooks['session/event']) f({ id: '别的' }, { type: 'turn/end', data: {} })
+  }
+  h.post = async (url, body = {}, method = 'POST') => {
+    const res = { writeHead(code) { this.code = code; return this }, end(text) { this.body = JSON.parse(text) } }
+    const req = { method, url, headers: { host: 'x', 'content-type': 'application/json' }, async *[Symbol.asyncIterator]() { yield Buffer.from(JSON.stringify(body)) } }
+    const at = Object.keys(h.routes).find(path => url.startsWith(path))
+    await h.routes[at].handler(req, res, { signal: { aborted: false }, principal: { kind: 'owner' } })
+    return res
+  }
+  h.stage = () => {
+    const key = readFileSync(join(home, 'fish-live', 'stage-key'), 'utf8').trim()
+    const on = {}
+    h.routes['/fish-live/stage'].handler({ method: 'GET', url: `/fish-live/stage/${key}/events`, headers: {}, on: (name, f) => { on[name] = f } }, { writeHead() {}, write() {}, end() {}, on: (name, f) => { on[name] = f }, once() {}, flushHeaders() {} })
+    return () => on.close?.()
+  }
+  return h
+}
+
+test('装起来以后：响着铃不能开播，正开播不能拨号', async t => {
+  const h = await plugged(t)
+  assert.equal((await h.post('/fish-call/dial?seat=a')).body.phase, 'ringing')
+  await until(() => h.sent.length, '请她写通话单')
+  const live = await h.post('/fish-live/panel/start')
+  assert.deepEqual([live.code, live.body.error], [400, '正在打电话，挂了再开播。'])
+  h.drop()
+  await until(async () => (await h.post('/fish-live/panel/state', undefined, 'GET')).body.phone.phase === 'off', '没接通就挂了')
+  const leave = h.stage()
+  const starting = h.post('/fish-live/panel/start')
+  await until(() => h.sent.length === 2, '请她写开播单')
+  const call = await h.post('/fish-call/dial?seat=a')
+  assert.deepEqual([call.code, call.body.error], [400, '正在直播，下播了再打。'])
+  h.drop()
+  assert.match((await starting).body.error, /没递到她眼前/)
+  leave()
+})
+
+test('装起来以后：播完的、打完的会话都封着，她平时那条不碰', async t => {
+  const h = await plugged(t)
+  const refuse = cwd => h.guards.map(f => f({ name: 'bash', agent: { session: { id: 'old', header: { cwd } } } })).find(Boolean)
+  assert.match(refuse(join(h.home, 'fish-live', 'workspace')), /播完了的直播会话/)
+  assert.match(refuse(join(h.home, 'fish-call', 'workspace')), /打完了的电话/)
+  for (const cwd of [h.home, join(h.home, 'fish-call'), '/x']) assert.equal(refuse(cwd), undefined, cwd)
 })

@@ -134,14 +134,19 @@ export function peekText({ phase, title, apart, wrapping, segment, game, wonderi
   ].filter(Boolean).join('\n')
 }
 
+/** 先写到旁边再换上去：写到一半崩了，原来那份还在 */
+export function saveJson(file, data) {
+  writeFileSync(file + '.tmp', JSON.stringify(data), { mode: 0o600 })
+  renameSync(file + '.tmp', file)
+}
+
 /** 还没交回去的场记。写在盘上，中途断电也丢不了 */
 export function createCarry(file) {
   let list = []
   try { list = JSON.parse(readFileSync(file, 'utf8')).filter(x => typeof x?.id === 'string') } catch { /* 没有，或者写坏了 */ }
   const save = () => {
     if (!list.length && !existsSync(file)) return
-    writeFileSync(file + '.tmp', JSON.stringify(list), { mode: 0o600 })
-    renameSync(file + '.tmp', file)
+    saveJson(file, list)
   }
   return {
     get list() { return list },

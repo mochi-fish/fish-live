@@ -73,7 +73,7 @@ test('看一眼台上：时间、环节、游戏，屏蔽了的不算', () => {
 /** 本体那条大会话：递进去的话记下来，answer 决定她答什么；不答就返回 undefined */
 function host(answer) {
   const h = { sent: [], tools: [], hooks: [] }
-  const emit = (type, data) => { for (const f of h.hooks) f({ id: 's' }, { type, data }) }
+  const emit = (type, data) => { for (const f of h.hooks) f({ id: agent.session.id }, { type, data }) }
   const agent = {
     session: { id: 's' }, ctx: { tools: { register(x) { h.tools.push(x); return () => {} } } },
     followup(m) {
@@ -82,9 +82,9 @@ function host(answer) {
       const answerNow = () => {
         emit('turn/start'); emit('user/message', m); emit('step/start')
         h.during?.(text)
-        const wrote = answer(text)
+        const wrote = h.failing ? undefined : answer(text)
         if (wrote) emit('assistant/message', { message: { content: [{ type: 'text', text: wrote }] } })
-        emit('turn/end', { reason: { kind: wrote ? 'completed' : 'error' } })
+        emit('turn/end', { reason: wrote ? { kind: 'completed' } : { kind: 'error', error: { message: h.wrong } } })
       }
       // hold 挑中的先压着，release 才答
       if (h.hold?.(text)) h.release = answerNow
@@ -339,6 +339,60 @@ test('场记没写成、没交成：留在盘上，下次写开播单之前拿�
   build(t, host(answers), stage(), dir)
 })
 
+test('播完时她已经换了会话、配置还是旧的：场记不交到旧的那条，留着', async t => {
+  const fish = temp(t)
+  const before = process.env.DSH_FISH_HOME
+  process.env.DSH_FISH_HOME = fish
+  t.after(() => { if (before === undefined) delete process.env.DSH_FISH_HOME; else process.env.DSH_FISH_HOME = before })
+  const h = host(answers)
+  const dir = temp(t)
+  const show = build(t, h, stage(), dir)
+  await show.start({ handoff: '聊颜色' })
+  await until(() => show.state().recent.some(r => r.type === 'say'), '出声')
+  writeFileSync(join(fish, 'home.json'), JSON.stringify({ sessionId: 'new', rotatedFrom: 's' }))
+  await show.stop()
+  await until(() => !show.state().recapping, '收完')
+  assert.match(show.state().error, /场记还没交回.*她换过会话了/)
+  assert.equal(h.sent.length, 1) // 只有开播单那一次
+  assert.deepEqual(JSON.parse(readFileSync(join(dir, 'carry.json'), 'utf8')).map(x => x.handed), [undefined])
+  assert.equal((await show.archive.list())[0].recap, 'stuck')
+  // 写了什么在回看里看得到；再试一次没交成，不重复记
+  const { id } = (await show.archive.list())[0]
+  const after = async () => (await show.archive.feed(id)).entries.map(e => e.type).filter(x => ['recap', 'stuck', 'carried'].includes(x))
+  assert.deepEqual(await after(), ['recap', 'stuck'])
+  await assert.rejects(show.draft(''), /她换过会话了/)
+  assert.deepEqual(await after(), ['recap', 'stuck'])
+})
+
+test('收播时她刚换了会话、正在新的那条里答话：等她答完自己交过去，不用等下一场', async t => {
+  const fish = temp(t)
+  const before = process.env.DSH_FISH_HOME
+  process.env.DSH_FISH_HOME = fish
+  t.after(() => { if (before === undefined) delete process.env.DSH_FISH_HOME; else process.env.DSH_FISH_HOME = before })
+  const move = sessionId => writeFileSync(join(fish, 'home.json'), JSON.stringify({ sessionId }))
+  move('s')
+  const h = host(answers)
+  const dir = temp(t)
+  const show = build(t, h, stage(), dir, { session: 'fish-home' })
+  await show.start({ handoff: '聊颜色' })
+  await until(() => show.state().recent.some(r => r.type === 'say'), '出声')
+  move('new')
+  const busy = type => { for (const f of h.hooks) f({ id: 'new' }, { type, data: { reason: { kind: 'completed' } } }) }
+  busy('turn/start')
+  await show.stop()
+  await until(() => !show.state().recapping, '收完')
+  assert.match(show.state().error, /场记还没交回.*正在那边答话/)
+  h.agent.session.id = 'new' // 假宿主只有一个她
+  const carried = () => h.sent.filter(x => x.includes('下面是场记')).length
+  assert.equal(carried(), 0)
+  busy('turn/end')
+  await until(() => !JSON.parse(readFileSync(join(dir, 'carry.json'), 'utf8')).length, '自己交了')
+  assert.equal(carried(), 1)
+  await until(() => show.state().error === undefined, '那句收回去')
+  const { entries } = await show.archive.feed((await show.archive.list())[0].id)
+  assert.deepEqual(entries.map(e => e.type).slice(-4), ['stop', 'recap', 'stuck', 'carried']) // 写了什么只记一遍
+})
+
 test('场记递了没等到答：不再递第二份，晚到的答案也算收下；重启后补交时写明可能交过', async t => {
   const h = host(answers)
   const s = stage()
@@ -353,9 +407,11 @@ test('场记递了没等到答：不再递第二份，晚到的答案也算收�
   await until(() => recaps().length === 1 && !show.state().recapping, '等过头了')
   await show.draft('')
   assert.equal(recaps().length, 1) // 那一份还排着，没再递
+  assert.match(show.state().error, /场记还没交回/)
   assert.equal(JSON.parse(readFileSync(file, 'utf8')).length, 1)
   h.release()
   await until(() => readFileSync(file, 'utf8') === '[]', '晚到的答案也算')
+  assert.equal(show.state().error, undefined) // 交成了，那句就收回去
   assert.equal((await show.archive.list())[0].recap, 'back')
 
   await show.start({ handoff: '聊颜色' })
@@ -370,6 +426,46 @@ test('场记递了没等到答：不再递第二份，晚到的答案也算收�
   assert.match(recaps()[2], /可能交过一次/)
   assert.doesNotMatch(recaps()[1], /可能交过一次/)
   assert.equal(readFileSync(file, 'utf8'), '[]')
+})
+
+test('两场的场记前后脚交：等着的那份在别处交成了，不再交一遍', async t => {
+  const h = host(answers)
+  const dir = temp(t)
+  mkdirSync(join(dir, 'shows'))
+  const left = ['甲场', '乙场'].map((text, i) => ({ id: `2026-01-0${i + 1}T10-00-00-000Z`, text }))
+  writeFileSync(join(dir, 'carry.json'), JSON.stringify(left))
+  for (const { id } of left) writeFileSync(join(dir, 'shows', id + '.jsonl'), ['start', 'say', 'stop'].map(type => JSON.stringify({ at: '2026-01-01T10:00:00.000Z', type, ...type === 'say' && { text: '大家好呀' } }) + '\n').join(''))
+  h.hold = text => /下面是场记/.test(text)
+  const recaps = () => h.sent.filter(h.hold).map(x => /甲场/.test(x) ? '甲' : '乙')
+  const show = build(t, h, stage(), dir, { carryMs: 100, lateMs: 3_600_000 })
+  await show.draft('') // 甲等过头
+  const first = h.release
+  await show.draft('') // 乙也等过头
+  const second = h.release
+  assert.deepEqual(recaps(), ['甲', '乙'])
+  h.failing = true; first(); h.failing = false // 甲那一轮出错了
+  const drafting = show.draft('')
+  await until(() => recaps().length === 3, '甲再交')
+  second() // 等甲的时候，乙晚到了
+  h.release()
+  await drafting
+  assert.deepEqual([recaps(), readFileSync(join(dir, 'carry.json'), 'utf8')], [['甲', '乙', '甲'], '[]'])
+})
+
+test('接口报错的原文只写在控制台上，不递给台上的她', async t => {
+  const h = host(text => /来问你|动了几处/.test(text) ? undefined : answers(text))
+  h.wrong = 'gpu-box 说钥匙不对：sk-假的'
+  const s = stage()
+  const other = build(t, h, stage())
+  await assert.rejects(other.draft('聊颜色', '改过的'), /开播单没写成：没答完：gpu-box 说钥匙不对/)
+  assert.match(other.state().sheet.error, /gpu-box/)
+  const show = build(t, h, s)
+  await show.start({ handoff: '聊颜色' })
+  await until(() => show.state().recent.some(r => r.type === 'say'), '出声')
+  await s.use(ASK, { say: '', question: '甲喜欢什么颜色' })
+  await until(() => s.said.some(x => /没问到/.test(x)), '没问到')
+  assert.match(s.said.find(x => /没问到/.test(x)), /没问到（没答完：error）/)
+  assert.doesNotMatch(s.said.join(), /gpu-box|sk-/)
 })
 
 test('有工具的直播会话：说过话再叫工具就收，断了重来不重念，写场记不念', async () => {
