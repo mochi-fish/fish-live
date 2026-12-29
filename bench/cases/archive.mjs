@@ -48,9 +48,8 @@ async function stalled(work) {
   let [last, worst] = [now(), 0]
   const beat = () => { const t = now(); worst = Math.max(worst, t - last); last = t }
   const timer = setInterval(beat, 1)
-  await work()
+  try { await work() } finally { clearInterval(timer) }
   beat()
-  clearInterval(timer)
   return worst
 }
 

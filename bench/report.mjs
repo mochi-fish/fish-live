@@ -39,7 +39,7 @@ export function problems(r) {
     if (!/^[a-z]+\.[a-z_]+$/.test(x.id) || !x.title || !x.unit) wrong('id、title、unit')
     if (!(x.kind === 'speed' && x.better === 'lower' || x.kind === 'quality' && x.better === 'higher' && Number.isFinite(x.floor) && x.value !== undefined)) wrong('kind、better、floor')
     if (!numbers.every(Number.isFinite)) wrong('数')
-    if (!(x.n > 0) || typeof x.params !== 'object') wrong('n、params')
+    if (!(x.n > 0) || Object.prototype.toString.call(x.params) !== '[object Object]') { wrong('n、params'); continue }
     if (seen.has(keyOf(x))) wrong('重复')
     seen.add(keyOf(x))
   }

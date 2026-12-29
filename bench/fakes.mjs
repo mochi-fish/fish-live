@@ -17,7 +17,7 @@ export const sweep = () => { for (const dir of temps.splice(0)) rmSync(dir, { re
 export const listen = async (handler, port = 0) => {
   const server = createServer(handler)
   await new Promise(r => server.listen(port, '127.0.0.1', r))
-  return { url: 'http://127.0.0.1:' + server.address().port, port: server.address().port, close() { server.closeAllConnections(); server.close() } }
+  return { url: 'http://127.0.0.1:' + server.address().port, port: server.address().port, close: () => new Promise(r => { server.close(r); server.closeAllConnections() }) }
 }
 /** 等一个结果，太久就说清楚在等什么 */
 export async function within(promise, what, ms = 60_000) {
@@ -180,6 +180,7 @@ export async function startTts({ firstMs = 0, slow, fault = () => {} } = {}) {
     const step = RATE / 10 * 2 // 一块 0.1 秒
     for (let i = 0; i * step < sound.length && !res.destroyed; i++) {
       await delay(entry.firstAt + (i + 1) * 100 * slow - now())
+      if (res.destroyed) return
       res.write(sound.subarray(i * step, (i + 1) * step))
     }
     res.end()
@@ -241,7 +242,7 @@ export async function openStage(base, { playMs, preview = false, onEvent = () =>
 /** 照 DSH 装插件的样子把整个插件跑起来，从它自己开的端口进出。每次一个新的家目录 */
 export async function launch({ config, model, main }) {
   const probe = await listen(() => {})
-  probe.close()
+  await probe.close() // 端口放开了再给插件用
   const { port } = probe
   const home = process.env.DSH_HOME = temp() // apply 当场就读
   const host = createHost({ model, main })
