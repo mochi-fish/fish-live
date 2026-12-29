@@ -99,7 +99,7 @@ export function servicesPage(app) {
     all.disabled = !items.some(i => i.status === 'down')
     list.replaceChildren(...services?.error ? [h('p.badtext', { role: 'alert' }, services.error)] : [], ...items.map(i => h('div.service', {},
       h('span.dot' + (i.status === 'up' ? '.ok' : ['starting', 'slow', 'checking'].includes(i.status) ? '.busy' : '')), h('b', {}, i.name), h('span', {}, (SERVICE[i.status] ?? `等「${i.needs}」先开`) + (i.keep ? '，断了会自动重开' : '')), h('span.grow.badtext', {}, i.error),
-      i.status === 'down' ? h('button', { type: 'button', 'aria-label': '打开' + i.name, onclick: () => app.act('service-start', { id: i.id }) }, '打开') : i.keep && i.status !== 'checking' && h('button', { type: 'button', 'aria-label': '关掉' + i.name, onclick: () => app.act('service-stop', { id: i.id }) }, '关掉'))),
+      ['down', 'retry'].includes(i.status) ? h('button', { type: 'button', 'aria-label': '打开' + i.name, onclick: () => app.act('service-start', { id: i.id }) }, '打开') : i.keep && i.status !== 'checking' && h('button', { type: 'button', 'aria-label': '关掉' + i.name, onclick: () => app.act('service-stop', { id: i.id }) }, '关掉'))),
     ...items.length || services?.error ? [] : [h('section.box', {}, h('h2', {}, '还没配'), h('p.hint', {}, '在 cordis.patch.yml 里直播插件的 config 下面加这一段，保存后重启 DSH，这里就会多一行「打开」按钮。别的程序照样子往下加。'), h('pre.example', {}, EXAMPLE))])
   } }
 }

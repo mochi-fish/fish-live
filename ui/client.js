@@ -1,4 +1,4 @@
-// DSH「设置」里的「直播」一页：看要开着的东西开没开，点一下打开，再点一下进控制台。
+// DSH「设置」里的「直播」一页：看要开着的东西开没开，点一下打开，再点一下进控制台，或者给她打电话。
 // 只在 DSH 自己的窗口里跑，用 DSH 的登录；认不出的 DSH 版本就不挂，不影响直播。
 window.__ModuleLoader__.load({
   id: '@mochi-fish/fish-live', // 要和 package.json 的包名一样
@@ -33,15 +33,17 @@ window.__ModuleLoader__.load({
         style: { font: 'inherit', color: 'inherit', padding: '4px 12px', borderRadius: 6, border: '1px solid currentColor', background: 'transparent', cursor: 'pointer' },
       }, text)
       const { items = [], error: wrong } = state?.services ?? {}
+      const { phone } = state ?? {} // 配了通话才有
       return h('div', { style: { display: 'grid', gap: 12, fontSize: 14, lineHeight: 1.6 } },
         h('div', null, state ? PHASE[state.phase] : '正在读取…'),
         ...items.map(i => h('div', { key: i.id, style: { display: 'flex', gap: 8, alignItems: 'center' } },
           h('span', { style: { flex: 1 } }, `${i.name}：${STATUS[i.status] ?? `等「${i.needs}」先开`}${i.keep ? '（自动）' : ''}${i.error ? ' ' + i.error : ''}`),
-          i.status === 'down' && button('打开', 'service-start', { id: i.id }, '打开' + i.name))),
+          ['down', 'retry'].includes(i.status) && button('打开', 'service-start', { id: i.id }, '打开' + i.name))),
         h('div', { style: { display: 'flex', gap: 8 } },
-          items.some(i => i.status === 'down') && button('全部打开', 'service-all'),
-          button('打开控制台', 'browse')),
-        (offline || error || wrong) && h('div', { role: 'alert' }, offline || error || wrong))
+          items.some(i => ['down', 'retry'].includes(i.status)) && button('全部打开', 'service-all'),
+          button('打开控制台', 'browse'),
+          phone?.phase && button(phone.phase === 'off' ? '打电话' : '正在通话', 'phone')),
+        (offline || error || wrong || phone?.error) && h('div', { role: 'alert' }, offline || error || wrong || phone.error))
     }
 
     return {

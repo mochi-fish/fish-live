@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs'
 import { createServer } from 'node:http'
+import { callHandler } from './call/web.mjs'
 import { file, json, owned, page, PRIVATE, readJson, same, sameOrigin, sound, STAGE, stream } from './http.mjs'
 import { browse } from './services.mjs'
 
@@ -50,8 +51,8 @@ export function relayHandler(show) {
 }
 
 /** /fish-live/panel：只有登录了的主人能用。只读的几样用 GET，参数写在网址里。 */
-export function panelHandler(show, services, port) {
-  const state = () => ({ ...show.state(), services: services?.state() })
+export function panelHandler(show, services, port, call) {
+  const state = () => ({ ...show.state(), services: services?.state(), phone: call?.key ? { phase: call.phase } : call })
   const visit = async path => {
     if (!port) throw new Error('要先在配置里写 port。')
     await browse(`http://127.0.0.1:${port}/${path}`)
@@ -63,6 +64,12 @@ export function panelHandler(show, services, port) {
     'service-all': () => { services.startAll(); return state() },
     // 桌面版的窗口打不开这个网页，交给系统的浏览器。钥匙不经过设置页
     browse: () => visit(`fish-live/control/${show.controlKey}/`),
+    phone: () => {
+      if (!call?.key) throw new Error(call?.error ?? '没有配通话。')
+      return visit(`fish-call/${call.key}/`)
+    },
+    // 控制台可能是隧道那头的浏览器开着的，在这台机器上开网页没用：把网址给它，自己开
+    'phone-path': () => ({ path: call?.key ? `/fish-call/${call.key}/` : undefined }),
     start: body => show.start(body),
     draft: body => show.draft(body.handoff, body.sheet),
     stop: () => show.stop(),
@@ -135,10 +142,11 @@ const OWNER = { signal: { aborted: false }, principal: { kind: 'owner' } }
  * 自己开一个只在本机的端口，几个页面都靠钥匙认。
  * 桌面版的 DSH 每次开的端口不一样，浏览器也登录不了；这样 OBS 和弹幕姬里填的网址不用改。
  */
-export function serve(show, port, warn, services) {
+export function serve(show, port, warn, services, call) {
   const [stage, relay] = [stageHandler(show), relayHandler(show)]
-  // 钥匙写在网址里的：对上了就当主人，换成 DSH 那边的网址再交给同一份代码
-  const locked = [{ at: '/fish-live/control/', to: '/fish-live/panel/', key: show.controlKey, handle: panelHandler(show, services, port) }]
+  // 钥匙写在网址里的两个：对上了就当主人，换成 DSH 那边的网址再交给同一份代码
+  const locked = [{ at: '/fish-live/control/', to: '/fish-live/panel/', key: show.controlKey, handle: panelHandler(show, services, port, call) }]
+  if (call?.key) locked.push({ at: '/fish-call/', to: '/fish-call/', key: call.key, handle: callHandler(call, show) })
   const server = createServer((req, res) => {
     const { url } = req
     const handle = url.startsWith('/fish-live/stage/') ? stage : url.startsWith('/fish-live/relay/') ? relay : undefined

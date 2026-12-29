@@ -4,7 +4,7 @@ name: dsh-versions
 
 on:
   pull_request:
-    paths: ['*.mjs', 'ui/**', 'package.json', 'cordis.patch.yml', '.github/workflows/dsh-versions.yml']
+    paths: ['*.mjs', 'call/**', 'ui/**', 'package.json', 'cordis.patch.yml', '.github/workflows/dsh-versions.yml']
   schedule:
     - cron: '11 20 * * *'
   workflow_dispatch:

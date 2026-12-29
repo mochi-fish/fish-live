@@ -27,6 +27,11 @@ for (const [title, names] of GROUPS) {
   $('nav').append(h('div.group', {}, title), ...names.map(n => links[n] = h('a', { href: '#' + n, title: PAGES[n][0], 'aria-label': PAGES[n][0] }, icon(PAGES[n][1]), h('span', {}, PAGES[n][0]))))
 }
 
+// 配了通话才露出来。DSH 自己的网页用登录认人，网址里不用钥匙
+const call = h('a', { href: '/fish-call/', target: '_blank', title: '打电话', 'aria-label': '打电话', hidden: true }, icon('phone'), h('span', {}, '打电话'))
+$('nav').append(call)
+if (location.pathname.startsWith('/fish-live/control/')) post('phone-path').then(({ path }) => { if (path) call.href = path }, () => {})
+
 const THEMES = { auto: 'light dark', light: 'light', dark: 'dark' }
 let theme = 'auto'
 try { theme = localStorage.getItem('fish-live-theme') ?? 'auto' } catch { /* 存不了就每次跟系统 */ }
@@ -74,7 +79,8 @@ function draw(s) {
   mute.textContent = s.phase === 'muted' ? '恢复说话' : '闭嘴'
   mute.classList.toggle('on', s.phase === 'muted')
   mute.disabled = !['live', 'muted'].includes(s.phase)
-  const wrong = [s.error, s.tts?.error, s.game.error, s.bili.error, s.model.error].filter(Boolean)
+  call.hidden = !s.phone?.phase
+  const wrong = [s.error, s.tts?.error, s.game.error, s.bili.error, s.model.error, s.phone?.error].filter(Boolean)
   errorBar.hidden = !wrong.length
   errorBar.textContent = [...new Set(wrong)].join('　')
 }
