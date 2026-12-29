@@ -104,6 +104,20 @@ test('正用着的不受影响：自己封得上、给的工具照用；一关�
   assert.match(h.refuse(h.agent(id), 'bash'), /播完了的直播会话/)
 })
 
+test('打完的电话也封，说的是电话；和直播的各管各的', async t => {
+  const dir = temp(t)
+  const h = host(join(dir, '电话'))
+  sealOld(h.ctx, [join(dir, '直播')])
+  sealOld(h.ctx, [join(dir, '电话')], '这是打完了的电话。')
+  const s = await openSession(h.ctx, { dir: join(dir, '电话'), title: 't', system: '规矩', on, place: '通话', tools: [{ name: 'ask', description: '', parameters: {}, run: async () => '好' }] })
+  assert.equal(h.refuse(h.agent(s.id), 'ask'), undefined) // 正打着
+  await s.close()
+  const again = h.open('session-以前打的')
+  assert.deepEqual(h.names(again), [])
+  for (const agent of [h.agent(s.id), again]) for (const name of EVERY) assert.equal(h.refuse(agent, name), '这是打完了的电话。', name)
+  assert.match(h.refuse(h.open('session-以前播的', join(dir, '直播')), 'bash'), /播完了的直播会话/)
+})
+
 test('0.2 换不了工具总表：靠门全拒', t => {
   const dir = temp(t)
   const h = host(dir, { old: true })

@@ -2,7 +2,8 @@
   "allowBinary": [
     "docs/assets/banner.jpg",
     "docs/assets/console.png",
-    "docs/assets/stage.jpg"
+    "docs/assets/stage.jpg",
+    "ui/call/vad.bin"
   ],
   "allow": [
     { "path": "<commit * author>", "rule": "email", "reason": "维护者决定不查提交邮箱（2026-12-25）。名字和提交说明照查。" },

@@ -240,7 +240,7 @@ export function createServices(list, directory, { every = EVERY, now = Date.now,
     return it
   }
   function start(it) {
-    if (it.up || it.want) return
+    if (it.up || it.want && now() >= it.nextAt) return // 等着重试的，点一下就马上再试
     it.want = true
     it.tries = it.nextAt = it.lookAt = 0
     it.error = undefined
@@ -283,8 +283,9 @@ export function createServices(list, directory, { every = EVERY, now = Date.now,
 export function browse(url, { waitMs = 2000 } = {}) {
   const [exe, ...args] = WIN ? ['rundll32.exe', 'url.dll,FileProtocolHandler', url] : process.platform === 'darwin' ? ['open', url] : ['xdg-open', url]
   const shown = url.replace(/[^/]+\/?$/, '<钥匙>/')
+  const key = url.includes('/fish-live/control/') ? 'fish-live/control-key' : url.includes('/fish-call/') ? 'fish-call/call-key' : undefined
   const bad = err => new Error((err?.code === 'ENOENT' ? `打不开浏览器：这台机器上没有 ${exe}。` : '打不开浏览器。')
-    + `在这台机器上自己打开 ${shown} 也行${url.includes('/fish-live/control/') ? '，钥匙在 DSH 数据目录的 fish-live/control-key 文件里' : ''}。`)
+    + `在这台机器上自己打开 ${shown} 也行${key ? `，钥匙在 DSH 数据目录的 ${key} 文件里` : ''}。`)
   return new Promise((done, no) => {
     const child = spawn(exe, args, { detached: true, stdio: 'ignore', env: childEnv() })
     let timer

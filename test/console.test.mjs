@@ -38,7 +38,7 @@ test('后台记录：只记我们递话的那几轮，主人的私聊一个字�
   event('request/header', { header: { config: { model: 'm1' } } })
   event('request/context', { model: 'm1', contextWindow: 1000 })
   // 主人自己说话、群里来的话
-  for (const id of ['desk-1', 'sys-im-qq-1-1-m']) {
+  for (const id of ['desk-1', 'sys-im-qq-1-1-m', 'sys-proactive-live-1-h1']) { // 最后一个：打电话去问平时的她
     event('turn/start'); from(id); event('step/start'); answer('私事')
     event('tool/call', { callId: 'a', name: 'read', arguments: '{}' }); event('tool/result', { message: { toolCallId: 'a', content: '私事' } })
     event('turn/end', { reason: { kind: 'aborted' } })

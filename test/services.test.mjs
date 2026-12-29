@@ -167,6 +167,15 @@ test('开不了：说原因；自动的隔一阵再试，手动的只试一次',
   assert.throws(() => s.start('别的'), /没有这一项/)
 })
 
+test('等着重试的，点一下「打开」就马上再试', async t => {
+  const env = setup(t)
+  const port = await freePort()
+  const s = env.make([{ id: 'auto', command: env.fails, check: 'tcp:' + port, keep: true }], { retryMs: 60_000 })
+  await until(() => status(s, 'auto') === 'retry', '等着重试')
+  s.start('auto')
+  await until(() => env.pids().length === 2, '马上再试')
+})
+
 test('服务迟迟不答，当成在忙，不重开', async t => {
   const env = setup(t)
   const real = globalThis.fetch

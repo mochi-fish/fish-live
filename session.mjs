@@ -3,7 +3,7 @@ import { realpathSync } from 'node:fs'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { failText } from './text.mjs'
 
-// 直播用的会话。它和主会话是分开的，而且只许带三样东西进模型：
+// 直播用的会话，打电话也用它。它和主会话是分开的，而且只许带三样东西进模型：
 // 直播的系统提示（含公开交接单）、本场我们自己递的话、她自己说过的话。
 // 给了工具的（玩游戏的那条、能问本体的那条）多一样：我们给的那几个工具，和它们原样的结果。
 // 前面几道是把别的东西拿掉；最后一道 check 看真正要发出去的请求，多一样就不发。
@@ -12,7 +12,13 @@ const digest = text => createHash('sha256').update(text).digest('hex')
 const textOf = content => typeof content === 'string' ? content
   : (Array.isArray(content) ? content : []).map(b => b?.type === 'text' ? b.text : '\0' + b?.type).join('')
 
-const DENIED = '直播里不能用这个工具。'
+const DENIED = '这里不能用这个工具。'
+// 一轮停在半路时，还没跑的、没记下结果的调用由宿主补上结果，都是写死的话，不经过 finalizeContent，只能在这里认
+const HOST_FILLED = new Set([
+  'Error: tool call aborted before dispatch',
+  'The tool call was interrupted before the Harness recorded it as started. Retry it if it is still needed.',
+  'The tool call was interrupted after it was recorded, but no result was durably recorded. Its outcome is unknown. Decide whether to retry from the tool semantics: retry only if the operation is read-only or idempotent; if it may have side effects, first verify external state or ask the user. Do not retry blindly.',
+])
 
 export class LeakError extends Error {}
 
@@ -39,7 +45,7 @@ export function checkRequest(options, { system, sent, allowed = new Set() }) {
       }
     } else if (m.role === 'tool' && allowed.size) {
       const text = textOf(m.content)
-      const known = unknown.get(m.toolCallId)?.includes(text) ?? sent.has(digest(text))
+      const known = unknown.get(m.toolCallId)?.includes(text) || HOST_FILLED.has(text) || sent.has(digest(text))
       if (!known) throw new LeakError('有一条工具结果不是我们给的')
     } else {
       throw new LeakError('有一条角色不认识的消息')
@@ -50,13 +56,15 @@ export function checkRequest(options, { system, sent, allowed = new Set() }) {
 
 /**
  * 开一条直播会话。
- * on.text(turn, 增量)；on.end(turn, 原因)；on.leak(说明)。turn 是我们递话时发的号。
+ * on.text(turn, 增量)；on.end(turn, 原因, { entered })；on.leak(说明)。turn 是我们递话时发的号。
+ * entered 是那句话进没进她的历史：刚递就取消的没进，她没看到，要的话并到下一句里再递。
  * tools 缺省一个也没有。给了就只有这几个：{ name, description, parameters, run(参数, signal) → 文字, last }。
  * reads(参数) 回答这次是不是只看不动：没等到回话时，只看的不用提醒她「可能已经做了」。
  * last 是「调完这个工具，这一轮就可以完了」：'spoke' 要她这一轮说过话才算，不然再走一步，免得一声不吭；true 是一定完。
  * 有工具时一轮会走好几步。给了 on.step 的，每一步（重试也算）开始叫一次 on.step(turn)，前面写的由外面作废。
+ * place 是给人看的：工作区叫什么，出错时说是哪边的事。
  */
-export async function openSession(ctx, { dir, title, system, on, tools: given = [] }) {
+export async function openSession(ctx, { dir, title, system, on, tools: given = [], place = '直播' }) {
   const sc = ctx.get('sessionController')
   const reg = ctx.get('workspaceRegistry')
   if (!sc?.create || !reg?.create) throw new Error('这个 DSH 没有建会话的服务。')
@@ -125,8 +133,8 @@ export async function openSession(ctx, { dir, title, system, on, tools: given = 
   offs.push(ctx.on('llm/stream', (options, next) => {
     if (String(options.sessionId ?? '') !== id) return next()
     try {
-      if (closed) throw new LeakError('直播已经收了')
-      if (!sealed) throw new LeakError('直播会话没有封好')
+      if (closed) throw new LeakError(place + '已经收了')
+      if (!sealed) throw new LeakError(place + '会话没有封好')
       // 起标题、压缩这类附带的请求也不发：直播用不着
       if (options.purpose) throw new LeakError('附带的请求：' + options.purpose)
       checkRequest(options, { system, sent, allowed })
@@ -152,16 +160,18 @@ export async function openSession(ctx, { dir, title, system, on, tools: given = 
   }))
   offs.push(ctx.on('session/event', (session, event) => {
     if (String(session?.id ?? '') !== id || !current) return
+    if (event.type === 'user/message' && event.data.source?.rpcId === current.rpcId) current.entered = true
     if (event.type === 'step/start') current.spoke = false
     if (event.type !== 'turn/end') return
-    const { turn, over, sink } = current
+    const { turn, over, sink, entered = false } = current
     const reason = event.data.reason?.kind ?? 'unknown'
     current = undefined
     if (over) over(reason, sink)
-    else on.end(turn, reason)
+    else on.end(turn, reason, { entered })
   }))
 
   const stop = async () => {
+    if (current) current.cancelled = true
     try { await sc.cancel({ sessionId: id }) } catch { /* 没在答，不用停 */ }
   }
   const close = async () => {
@@ -174,9 +184,9 @@ export async function openSession(ctx, { dir, title, system, on, tools: given = 
   }
 
   try {
-    const ws = await reg.create(dir, '直播')
+    const ws = await reg.create(dir, place)
     const created = await sc.create({ workspaceId: ws.id, sessionId: id })
-    if (String(created.sessionId) !== id) throw new Error('DSH 没有给新会话，直播不开。')
+    if (String(created.sessionId) !== id) throw new Error(`DSH 没有给新会话，${place}不开。`)
     await sc.rename({ sessionId: id, title }).catch(() => {})
   } catch (err) {
     await close()
@@ -189,9 +199,16 @@ export async function openSession(ctx, { dir, title, system, on, tools: given = 
     const mark = current
     try {
       const { agent, error } = await sc.resolveAgent(id)
-      if (!agent) throw error ?? new Error('直播会话打不开。')
+      if (!agent) throw error ?? new Error(place + '会话打不开。')
       if (current !== mark) return // 等的时候收播了
+      if (mark?.cancelled) {
+        // 还没递出去就不要了
+        current = undefined
+        return mark.over ? mark.over('aborted', '') : on.end(mark.turn, 'aborted', { entered: false })
+      }
+      agent.inbox?.clear() // 刚递就取消的那句，宿主会放回收件箱；不清掉，下一次就先答它，全错一位
       const rpcId = 'fish-live-' + randomUUID()
+      if (mark) mark.rpcId = rpcId
       agent.followup({ id: rpcId, role: 'user', content: [{ type: 'text', text }], source: { kind: 'fish-live', rpcId } })
     } catch (err) {
       if (current === mark) current = undefined
@@ -241,9 +258,9 @@ const within = (dir, path) => {
 
 /**
  * 播完的会话还留在 DSH 的列表里，里面是观众的原话。上面那些封法跟着那一场撤掉了，重启以后点进去就是普通会话，工具全都有。
- * 插件开着就一直看着：在 dirs 这几个文件夹里、这会儿又没在用的会话，一个工具也不给。
+ * 插件开着就一直看着：在 dirs 这几个文件夹里、这会儿又没在用的会话，一个工具也不给。why 是她去用工具时听到的话。
  */
-export function sealOld(ctx, dirs) {
+export function sealOld(ctx, dirs, why = OLD) {
   const old = agent => {
     const cwd = agent?.session?.header?.cwd
     if (typeof cwd !== 'string' || inUse.has(String(agent.session.id))) return false
@@ -255,7 +272,7 @@ export function sealOld(ctx, dirs) {
     // 换成空的总表，她连工具的名字都看不到。0.2 没有这个，靠下面那道门
     try { agent.ctx.tools.setRoot?.({ register: () => none, include: () => none, get: () => undefined, getAll: () => [] }) } catch { /* 这一场自己封过，换不了第二次 */ }
   }
-  ctx.tools?.guard(exec => old(exec.agent) ? OLD : undefined)
+  ctx.tools?.guard(exec => old(exec.agent) ? why : undefined)
   ctx.on('agent/created', ({ agent }) => seal(agent))
   for (const agent of ctx.get('agents')?.list?.() ?? []) seal(agent) // 比插件先起来的
 }

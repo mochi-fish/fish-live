@@ -1,7 +1,7 @@
 {
   "name": "@mochi-fish/fish-live",
   "version": "0.1.3",
-  "description": "让大肥鱼开直播：单独的直播会话、弹幕导演、语音队列、给 OBS 用的舞台页和本机控制台。",
+  "description": "让大肥鱼开直播：单独的直播会话、弹幕导演、语音队列、给 OBS 用的舞台页和本机控制台。还能和她打电话。",
   "keywords": [
     "dsh",
     "deepseek-harness",
@@ -51,6 +51,10 @@
     "text.mjs",
     "trace.mjs",
     "web.mjs",
+    "http.mjs",
+    "call/",
+    "ears-server.mjs",
+    "ears-setup.mjs",
     "ui/",
     "danmuji/FishLive.cs",
     "danmuji/build.cmd",

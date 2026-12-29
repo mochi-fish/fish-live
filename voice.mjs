@@ -100,7 +100,7 @@ export async function reachable(tts) {
     const res = await fetch(tts.url, { signal: AbortSignal.timeout(5000) })
     await res.body?.cancel()
   } catch {
-    throw new Error('连不上语音服务，先别开播。看看语音服务和通到它的隧道开着没有。')
+    throw new Error('连不上语音服务。看看语音服务和通到它的隧道开着没有。')
   }
 }
 
@@ -117,9 +117,14 @@ export function createVoice({ tts, emit, lost = () => {}, keep = () => {}, gapMs
   let seq = 0
   let onAir // 最近念的是哪一次回复
   let endedAt = -Infinity
+  let held = false // 先别念下一句：对方在说话
   const count = { spoken: 0, dropped: 0, failed: 0 }
   const stats = { firstMs: undefined, error: undefined }
 
+  const lengthOf = line => {
+    const got = line.bytes / 2 / (line.rate ?? RATE) * 1000
+    return line.done ? got : Math.max(got, [...line.text].length * 200)
+  }
   function drop(line) {
     line.abort.abort()
     line.wake()
@@ -179,15 +184,15 @@ export function createVoice({ tts, emit, lost = () => {}, keep = () => {}, gapMs
       const next = queue.find(l => !l.job)
       if (next) start(next)
     }
-    if (playing) return
+    if (playing || held) return
     while (queue.length) {
       const line = queue[0]
       if (line.failed) { queue.shift(); continue }
       if (now() > line.expires) { queue.shift(); drop(line); lost(line.text); continue }
       if (line.reply !== onAir && now() - endedAt < gapMs) return // tick 会再来看
       // 合成比说话慢一点的时候，先攒一小段再放，免得一句话中间断断续续。
-      // 实测约慢一成，所以长句要多攒：按一个字 0.2 秒估整句长度，至少攒一成半
-      const need = Math.max(tts.bufferMs ?? 1000, [...line.text].length * 200 * 0.15)
+      // 实测约慢一成，所以长句要多攒：按一个字 0.2 秒估整句长度，至少攒一成半。合成比说话快的，把 ahead 设成 0
+      const need = Math.max(tts.bufferMs ?? 1000, [...line.text].length * 200 * (tts.ahead ?? 0.15))
       if (!line.chunks.length || (!line.done && line.bytes / 2 / line.rate * 1000 < need)) return
       queue.shift()
       playing = line
@@ -234,11 +239,20 @@ export function createVoice({ tts, emit, lost = () => {}, keep = () => {}, gapMs
       pump()
     },
     find: id => playing?.id === id ? playing : undefined,
+    /** 等一等：正在念的这句照念，后面的先合成好，不放 */
+    hold(on) { held = on; pump() },
+    /** 还有多久念完：current 是正念着的那句 { id, ms: 一共多长 }，ahead 是排着的加起来，毫秒。没合成完的按字数估 */
+    left() {
+      return { current: playing && { id: playing.id, ms: lengthOf(playing) }, ahead: queue.reduce((ms, l) => ms + lengthOf(l), 0) }
+    },
+    /** 全不念了。返回没念完的：{ now: 正念着的那句, id, ms: 它一共多长, rest: 排着的 } */
     clear() {
+      const left = { now: playing?.text, id: playing?.id, ms: playing && lengthOf(playing), rest: queue.map(l => l.text) }
       for (const l of queue) drop(l)
       queue = []
       if (playing) { drop(playing); playing = undefined; endedAt = now() }
       emit('stop', {})
+      return left
     },
     /** 有更要紧的要说：排着的里面没那么急的不念了，返回它们的文字。正在念的那句让它念完 */
     cut(priority) {

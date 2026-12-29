@@ -1,10 +1,12 @@
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { panelHandler, relayHandler, serve, stageHandler } from './web.mjs'
-import { brokenHandler } from './web.mjs'
+import { createCall } from './call/call.mjs'
+import { earsService } from './call/ears.mjs'
+import { callHandler } from './call/web.mjs'
+import { brokenHandler, panelHandler, relayHandler, serve, stageHandler } from './web.mjs'
 import { sealOld } from './session.mjs'
 import { createServices } from './services.mjs'
-import { createShow } from './show.mjs'
+import { createShow, DEFAULTS } from './show.mjs'
 
 export const name = 'fish-live'
 
@@ -46,21 +48,45 @@ function peerOf(ctx, req) {
 }
 
 export function apply(ctx, config) {
-  const directory = join(process.env.DSH_HOME || join(homedir(), '.dsh'), 'fish-live')
-  const services = createServices(config?.services, join(directory, 'services'))
+  const home = process.env.DSH_HOME || join(homedir(), '.dsh')
+  const directory = join(home, 'fish-live')
+  const ears = config?.call && !config.call.ears?.url && [earsService(directory)]
+  const mine = config?.services ?? []
+  const services = createServices(ears && Array.isArray(mine) ? ears.concat(mine) : mine, join(directory, 'services')) // 写得不对的原样递过去，那边会说哪里不对
   ctx.effect(() => () => services.close(), 'fish-live services')
   // 播完的会话不等网页、不看配置写没写对，插件开着就封着
-  ctx.inject(['tools', 'agents'], inner => sealOld(inner, [join(directory, 'workspace')]))
+  ctx.inject(['tools', 'agents'], inner => {
+    sealOld(inner, [join(directory, 'workspace')])
+    sealOld(inner, [join(home, 'fish-call', 'workspace')], '这是打完了的电话，工具都停用了。要做事请换一条会话。')
+  })
   ctx = careful(ctx)
   ctx.inject(['webServer', 'sessionController', 'workspaceRegistry', 'systemPrompt', 'tools', 'agents', 'llm'], inner => {
-    const show = createShow(inner, config, directory)
+    const warn = text => inner.logger?.(name).warn(text) ?? console.warn(text)
+    let call
+    // 语音服务一次只合成一句，直播和打电话不能同时来
+    const show = createShow(inner, config, directory, { engaged: () => call?.key !== undefined && call.phase !== 'off' })
     inner.effect(() => () => show.close(), 'fish-live')
-    if (config?.port) inner.effect(() => serve(show, config.port, text => inner.logger?.(name).warn(text) ?? console.warn(text), services), 'fish-live port')
+    if (config?.call) {
+      const { desk, cues, look } = show
+      try {
+        call = createCall(inner, { ...config.call, tts: { ...config.tts ?? DEFAULTS.tts, ...config.call.tts } }, join(home, 'fish-call'), {
+          desk, look: { cues, info: look }, busy: () => show.phase === 'off' ? undefined : '正在直播，下播了再打。',
+        })
+        inner.effect(() => () => call.close(), 'fish-call')
+        const handler = callHandler(call, show)
+        inner.effect(() => inner.webServer.register({ kind: 'prefix', path: '/fish-call', auth: 'required', handler: (req, res, peer) => handler(req, res, peer ?? peerOf(inner, req)) }), 'fish-call page')
+      } catch (err) {
+        // 通话没配好不耽误直播，控制台里看得到为什么
+        call = { error: '通话用不了：' + err.message }
+        warn('fish-live：' + call.error)
+      }
+    }
+    if (config?.port) inner.effect(() => serve(show, config.port, warn, services, call), 'fish-live port')
     // 舞台页给 OBS 用，OBS 登录不了 DSH，所以靠网址里的钥匙认
     inner.effect(() => inner.webServer.register({ kind: 'prefix', path: '/fish-live/stage', auth: 'anonymous', handler: stageHandler(show) }), 'fish-live stage')
     // 弹幕姬也登录不了，同样靠钥匙认，另用一把
     inner.effect(() => inner.webServer.register({ kind: 'prefix', path: '/fish-live/relay', auth: 'anonymous', handler: relayHandler(show) }), 'fish-live relay')
-    const panel = panelHandler(show, services, config?.port)
+    const panel = panelHandler(show, services, config?.port, call)
     inner.effect(() => inner.webServer.register({ kind: 'prefix', path: '/fish-live/panel', auth: 'required', handler: (req, res, peer) => panel(req, res, peer ?? peerOf(inner, req)) }), 'fish-live panel')
   })
 }

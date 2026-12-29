@@ -71,8 +71,8 @@ const typeTool = execute => ({
   execute,
 })
 
-/** 开播单、问本体、场记那几轮，里面有观众引出来的话，不能反过来指挥直播 */
-const HOME_TURN = '这一轮是直播那边来问你的，直接把答案写出来就行。'
+/** 开播单、问本体、场记那几轮，里面有观众引出来的话，不能反过来指挥直播。打电话时来问的也走这里 */
+const HOME_TURN = '这一轮是另一条会话里的你来问的，直接把答案写出来就行。'
 
 export const shutTool = execute => ({
   name: SHUT,

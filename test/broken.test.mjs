@@ -96,6 +96,12 @@ test('配置里只写了键没写值：当没写，照常起来', async t => {
   assert.deepEqual(h.warned, [])
 })
 
+test('配了通话，services 又没写成列表：照样说哪里不对', async t => {
+  const h = boot(t, { call: {}, services: { id: 'obs' } })
+  const { code, services } = await h.ask('state')
+  assert.deepEqual([code, services.error], [200, 'services 要写成一个列表。'])
+})
+
 test('port 写错、被占着：别的照常，控制台里写着为什么；不去打开别人的网页', async t => {
   for (const port of [70000, -1, 1.5, 'abc', true]) {
     const h = boot(t, { port })
@@ -111,9 +117,11 @@ test('port 写错、被占着：别的照常，控制台里写着为什么；不
   const { error } = await h.ask('state')
   assert.match(error, new RegExp(`^${taken} 端口被别的程序占着.*port 换一个数`))
   assert.match(h.warned.join(), /占着/)
-  // 同一个端口上可能是另一份 DSH，钥匙还一样：不能打开它的控制台
-  const opened = await h.ask('browse', {})
-  assert.deepEqual([opened.code, opened.error], [400, error])
+  // 同一个端口上可能是另一份 DSH，钥匙还一样：不能打开它的控制台，也不能把电话打到那边去
+  for (const action of ['browse', 'phone']) {
+    const opened = await h.ask(action, {})
+    assert.deepEqual([opened.code, opened.error], [400, error], action)
+  }
   // 写成字符串的数字也认
   const free = await listen(t).then(() => 39_900 + Math.floor(Math.random() * 90))
   const ok = boot(t, { port: String(free) })
@@ -178,6 +186,9 @@ test('打开网页：没开成就说，说的时候不带钥匙；一直不退�
   const at = Date.now()
   await browse(url, { waitMs: 50 })
   assert.ok(Date.now() - at < 900)
+  // 通话页另有一把钥匙，在另一个文件里
+  fake('exit 3')
+  await assert.rejects(browse(`http://127.0.0.1:39611/fish-call/${key}/`), err => err.message.includes('/fish-call/<钥匙>/') && err.message.includes('fish-call/call-key') && !err.message.includes(key))
 })
 
 /** 设置页：假的 React，只把画出来的东西摆成树 */
@@ -201,13 +212,16 @@ function settings(t, state, { desktop } = {}) {
   return { opened, asked, click: text => nodes.find(n => n?.type === 'button' && n.children.includes(text)).props.onClick(), text: nodes.filter(n => typeof n === 'string').join('\n') }
 }
 
-test('设置页「打开控制台」：浏览器里就在这儿开新标签；桌面版才去请本机的浏览器', t => {
-  const web = settings(t, { phase: 'off' })
-  web.click('打开控制台')
-  assert.deepEqual([web.opened, web.asked], [[['/fish-live/panel/', '_blank', 'noopener']], []])
-  const app = settings(t, { phase: 'off' }, { desktop: true })
-  app.click('打开控制台')
-  assert.deepEqual([app.opened, app.asked], [[], ['/fish-live/panel/browse']])
+test('设置页「打开控制台」「打电话」：浏览器里就在这儿开新标签；桌面版才去请本机的浏览器', t => {
+  for (const [text, page, action] of [['打开控制台', '/fish-live/panel/', 'browse'], ['打电话', '/fish-call/', 'phone']]) {
+    const state = { phase: 'off', phone: { phase: 'off' } }
+    const web = settings(t, state)
+    web.click(text)
+    assert.deepEqual([web.opened, web.asked], [[[page, '_blank', 'noopener']], []])
+    const app = settings(t, state, { desktop: true })
+    app.click(text)
+    assert.deepEqual([app.opened, app.asked], [[], ['/fish-live/panel/' + action]])
+  }
   // 端口没开成、会话接不上，这一页也看得到
   assert.match(settings(t, { phase: 'off', error: '39600 端口被别的程序占着' }).text, /端口被别的程序占着/)
 })

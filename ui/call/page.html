@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>和大肥鱼打电话</title>
+<link rel="stylesheet" href="page.css">
+<main>
+  <section id="her" aria-label="大肥鱼">
+    <div id="stage">
+      <div id="backdrop"></div>
+      <svg id="fish" viewBox="0 0 420 320" aria-hidden="true">
+        <g id="thought" fill="#fff"><circle cx="120" cy="52" r="8"/><circle cx="98" cy="30" r="13"/></g>
+        <g id="body">
+          <path d="M318 170 Q400 90 408 120 Q392 170 408 224 Q398 250 318 180Z" fill="#4c8fd0"/>
+          <path d="M170 74 Q220 18 270 82Z" fill="#4c8fd0"/>
+          <ellipse cx="190" cy="176" rx="156" ry="118" fill="#6fb2ee"/>
+          <ellipse cx="172" cy="222" rx="112" ry="62" fill="#e8f5ff"/>
+          <path d="M226 190 Q286 196 270 244 Q226 240 214 208Z" fill="#4c8fd0"/>
+          <circle cx="112" cy="146" r="17" fill="#17324f"/><circle cx="106" cy="140" r="6" fill="#fff"/>
+          <circle cx="196" cy="146" r="17" fill="#17324f"/><circle cx="190" cy="140" r="6" fill="#fff"/>
+          <ellipse cx="84" cy="182" rx="17" ry="9" fill="#ff9fb0"/><ellipse cx="226" cy="182" rx="17" ry="9" fill="#ff9fb0"/>
+          <ellipse id="mouth" cx="154" cy="188" rx="17" ry="3" fill="#a33e55"/>
+        </g>
+      </svg>
+    </div>
+    <p id="caption" aria-live="off"></p>
+  </section>
+  <section id="side">
+    <header>
+      <h1>大肥鱼</h1>
+      <span id="status" role="status">正在连…</span>
+      <time id="clock" hidden></time>
+    </header>
+    <p id="error" role="alert" hidden></p>
+    <ol id="log" aria-label="通话内容" tabindex="0"></ol>
+    <footer>
+      <div id="level" aria-hidden="true"><i></i></div>
+      <button id="mute" type="button" aria-pressed="false" hidden>关话筒</button>
+      <button id="end" type="button" hidden>挂断</button>
+      <button id="go" type="button" class="go" disabled>打电话</button>
+      <label id="which" hidden>话筒 <select id="mics"></select></label>
+    </footer>
+  </section>
+</main>
+<script src="player.js"></script>
+<script type="module" src="page.js"></script>
+</html>
