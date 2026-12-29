@@ -33,6 +33,8 @@ export function callHandler(call, show) {
     const seat = q.get('seat') ?? ''
     if (req.method === 'GET') {
       if (what === '') {
+        // 末尾漏了斜杠：补上，不然页面里的文件都找不到
+        if (!url.pathname.endsWith('/')) return res.writeHead(302, { location: 'fish-call/' + url.search }).end()
         res.writeHead(200, PHONE)
         return res.end(page('call/page.html'))
       }

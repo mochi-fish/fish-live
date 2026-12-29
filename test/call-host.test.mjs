@@ -7,6 +7,7 @@ import { test } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import { createCall } from '../call/call.mjs'
 import { createEars } from '../call/ears.mjs'
+import { callHandler } from '../call/web.mjs'
 import { apply } from '../index.mjs'
 import { checkRequest, openSession } from '../session.mjs'
 import { createShow } from '../show.mjs'
@@ -165,6 +166,10 @@ test('通话页：只认自己那把钥匙；别的网站发不进来；声音�
   const base = site + call.key + '/'
   await until(() => fetch(base).then(r => r.ok, () => false), '端口开了')
   for (const key of ['', 'x/', show.controlKey + '/', show.key + '/']) assert.equal((await fetch(site + key)).status, 404, key)
+  const owner = { signal: { aborted: false }, principal: { kind: 'owner' } }
+  const seen = {}
+  await callHandler(call, show)({ method: 'GET', url: '/fish-call?a=1', headers: {} }, { writeHead(code, more) { Object.assign(seen, { code, ...more }); return this }, end() {} }, owner)
+  assert.deepEqual(seen, { code: 302, location: 'fish-call/?a=1' }) // DSH 自己那个网址也一样
   const page = await fetch(site + call.key) // 漏了斜杠也打得开
   assert.equal(page.url, base)
   assert.equal((await fetch(`http://127.0.0.1:${port}/fish-live/stage/${show.key}?preview`)).url, `http://127.0.0.1:${port}/fish-live/stage/${show.key}/?preview`)

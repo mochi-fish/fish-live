@@ -386,6 +386,10 @@ test('打到一半崩了：下次起来补交，时长照记录算', async t => 
   w.played()
   at += 4 * 60_000
   await w.talk('记得明天帮我查火车票')
+  w.reply('好呀好呀，那我明天一早就去查查看。')
+  const line = await w.line('好呀好呀，那我明天一早就去查查看。')
+  await w.talk('还有机票也要', { at: { id: line.id, ms: 900 } })
+  w.call.began('a', line.id, 1500) // 网页说「开始放了」的这一声晚到，不能把在哪儿被打断盖掉
   // 这时候盘上已经有它了。换一份插件接着交
   assert.deepEqual(JSON.parse(readFileSync(join(dir, 'carry.json'), 'utf8')).map(x => x.minutes), [undefined])
   assert.equal(w.call.state('a').handing, false) // 正在打的这通还不算
@@ -395,7 +399,7 @@ test('打到一半崩了：下次起来补交，时长照记录算', async t => 
   again.played()
   again.call.hangup('a')
   await until(() => again.asked.some(x => x.includes('打了一通电话')), '补交')
-  assert.match(again.asked.find(x => x.includes('打了一通电话')), /约 4 分钟[\s\S]*主人：记得明天帮我查火车票/)
+  assert.match(again.asked.find(x => x.includes('打了一通电话')), /约 4 分钟[\s\S]*主人：记得明天帮我查火车票\n你：.+（说到「.+」被打断）\n主人：还有机票也要/)
 })
 
 test('语音中途断了：网页上看得到，她也知道是没念出来', async t => {

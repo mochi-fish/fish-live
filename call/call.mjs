@@ -506,9 +506,9 @@ export function createCall(ctx, config, directory, { desk, look = { cues: [] }, 
     const entries = []
     try {
       for (const row of readFileSync(fileOf(id), 'utf8').split('\n').filter(Boolean)) {
-        const line = JSON.parse(row)
-        if (line.type === 'amend') Object.assign(entries.findLast(e => e.n === line.n) ?? {}, { cut: line.cut })
-        else entries.push(line)
+        const { type, n, ...more } = JSON.parse(row)
+        if (type === 'amend') Object.assign(entries.findLast(e => e.n === n) ?? {}, more)
+        else entries.push({ type, n, ...more })
       }
     } catch { /* 文件没了，或者最后一行写到一半 */ }
     return entries

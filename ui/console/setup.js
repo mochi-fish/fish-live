@@ -96,7 +96,7 @@ export function servicesPage(app) {
     shown = now
     const items = services?.items ?? []
     all.hidden = !items.length
-    all.disabled = !items.some(i => i.status === 'down')
+    all.disabled = !items.some(i => ['down', 'retry'].includes(i.status))
     list.replaceChildren(...services?.error ? [h('p.badtext', { role: 'alert' }, services.error)] : [], ...items.map(i => h('div.service', {},
       h('span.dot' + (i.status === 'up' ? '.ok' : ['starting', 'slow', 'checking'].includes(i.status) ? '.busy' : '')), h('b', {}, i.name), h('span', {}, (SERVICE[i.status] ?? `等「${i.needs}」先开`) + (i.keep ? '，断了会自动重开' : '')), h('span.grow.badtext', {}, i.error),
       ['down', 'retry'].includes(i.status) ? h('button', { type: 'button', 'aria-label': '打开' + i.name, onclick: () => app.act('service-start', { id: i.id }) }, '打开') : i.keep && i.status !== 'checking' && h('button', { type: 'button', 'aria-label': '关掉' + i.name, onclick: () => app.act('service-stop', { id: i.id }) }, '关掉'))),

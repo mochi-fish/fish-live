@@ -8,6 +8,7 @@ window.createPlayer = function createPlayer({ base, query = '', silent = false, 
   let audio, meter, level
   let volume = 1
   let playing // { line, stop, from }
+  let owed // 念完了、还没报上去的那句
   // 播放器的采样率跟着声音走，由浏览器最后整条一起转成声卡的。
   // 不然每一小块会各转各的：接缝处啪一下，高音也发毛
   function tune(rate) {
@@ -24,7 +25,7 @@ window.createPlayer = function createPlayer({ base, query = '', silent = false, 
 
   async function play(line) {
     const { id, rate } = line
-    if (playing?.line.id === id) return
+    if (playing?.line.id === id || owed === id) return
     halt()
     tune(rate)
     const nodes = []
@@ -69,14 +70,18 @@ window.createPlayer = function createPlayer({ base, query = '', silent = false, 
       playing = undefined
       quiet()
       finish(line)
-      // 断线时报不上去的接着报，不然接回来这句又要从头念一遍
-      const tell = () => fetch(base + 'ended/' + id + query, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }).catch(() => setTimeout(tell, 500))
-      if (!silent) tell()
+      if (!silent) tell(id)
     }, Math.max(0, at - audio.currentTime) * 1000 + 150)
+  }
+  /** 告诉她这句念完了。断线时报不上去的接着报，不然接回来这句又要从头念一遍；换了下一句或者叫停了就算了 */
+  function tell(id) {
+    owed = id
+    fetch(base + 'ended/' + id + query, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })
+      .then(() => { if (owed === id) owed = undefined }, () => setTimeout(() => { if (owed === id) tell(id) }, 1000))
   }
   function halt() {
     playing?.stop()
-    playing = undefined
+    playing = owed = undefined
     quiet()
   }
 

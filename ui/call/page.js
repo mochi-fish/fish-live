@@ -2,8 +2,15 @@ import { openMic } from './mic.js'
 
 const $ = id => document.getElementById(id)
 const base = location.pathname.replace(/\/?$/, '/')
+/** 浏览器里记一样东西，不给 value 就是读。不让存的浏览器当没存过 */
+function kept(box, name, value) {
+  try {
+    if (value !== undefined) window[box][name] = value
+    return window[box][name]
+  } catch { return value }
+}
 // 哪个网页在打：刷新了还是同一个，另开一个标签就不是
-const seat = sessionStorage.seat ??= [...crypto.getRandomValues(new Uint8Array(12))].map(b => b.toString(16).padStart(2, '0')).join('')
+const seat = kept('sessionStorage', 'seat') ?? kept('sessionStorage', 'seat', [...crypto.getRandomValues(new Uint8Array(12))].map(b => b.toString(16).padStart(2, '0')).join(''))
 
 const el = (cls, text) => { const li = document.createElement('li'); li.className = cls; li.textContent = text; return li }
 /** 往记录里添一行。主人往上翻着看的时候不拽下来 */
@@ -115,7 +122,7 @@ function done() {
 async function listen() {
   if (mic) return
   const mine = ++opening
-  const got = await openMic({ base, device: localStorage.mic, endMs: state.pace?.endMs, on: hearing })
+  const got = await openMic({ base, device: kept('localStorage', 'mic'), endMs: state.pace?.endMs, on: hearing })
   if (mine !== opening) return got.close()
   mic = got
   mic.mute(muted || state.phase !== 'live')
@@ -218,7 +225,7 @@ $('go').onclick = async () => {
 $('end').onclick = () => quietly(hangup())
 $('mute').onclick = () => { muted = !muted; mic?.mute(muted); draw() }
 $('mics').onchange = async () => {
-  localStorage.mic = $('mics').value
+  kept('localStorage', 'mic', $('mics').value)
   if (state.phase === 'off') return // 没在打，下一通再用
   deafen()
   await quietly(listen())
