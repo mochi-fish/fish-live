@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -493,7 +493,22 @@ test('DSH 重开以后她住进新会话，旧的那条里排着的又跑起来�
     assert.ok(next.allow(id, 'bash'), '接着做主人的活 ' + id)
     if (id === 'a') assert.doesNotMatch(await next.use(id, SAY, { text: '活干完啦' }), /另一条会话里的你/)
     next.end(id)
+    // 没崩，是 DSH 把那条会话收起来了，后来才接着跑：照收起来时在跑的那一轮算，不照上次崩的时候
+    const dispose = h => h.event(id, 'turn/end', { reason: { kind: 'aborted', reason: { kind: 'disposed' } } })
+    next.turn(id, both); dispose(next)
+    next.turn(id, 'desk-5'); next.end(id)
+    again(next, id, 'session-auto-resume'); strict(next, id, '收起来时在答弹幕 ' + id)
+    next.turn(id, 'desk-6'); dispose(next)
+    again(next, id, 'session-auto-resume'); assert.ok(next.allow(id, 'bash'), '收起来时在做主人的活 ' + id); next.end(id)
   }
+  // 写到一半出了岔子，原来那份还在
+  const { h: crash } = open()
+  crash.turn('a', both); crash.end('a')
+  const saved = readFileSync(file, 'utf8')
+  assert.match(saved, /"guest":true/)
+  mkdirSync(file + '.tmp')
+  crash.turn('a', 'desk-7'); crash.end('a')
+  assert.equal(readFileSync(file, 'utf8'), saved)
   writeFileSync(file, '{')
   assert.doesNotThrow(open)
 })

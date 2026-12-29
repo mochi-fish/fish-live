@@ -4,8 +4,9 @@
 // 游戏里的情况也按「执行请求」递，但那是动手的那一面看过公屏、牌子、名字以后写的，可能带着别人的话，所以那几轮只能出声、玩游戏、在游戏里打字、用 im_send 发消息、压缩上下文、屏蔽捣乱的人、下播。
 // 群友、来客的话引起的那几轮碰不了直播：不出声、不派活、不打字、不屏蔽、不下播。
 
-import { readFileSync, writeFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { GAME_RULE } from './game.mjs'
+import { saveJson } from './home.mjs'
 import { fishRoom, FOLLOW, homeFile, sameSession } from './room.mjs'
 import { whyOf } from './text.mjs'
 
@@ -147,7 +148,7 @@ export function attach(ctx, { sessionId, cues, on, recall = [], idle = () => tru
   const strays = new Map() // 别的会话里正在跑的、以前递的话引起的那几轮，只为守门：会话 id → 样子同上
   let limits = {} // 每条会话最近一轮的限：会话 id → { guest, game, foreign, home, limited }，都没有的不记
   if (file) try { limits = { ...JSON.parse(readFileSync(file, 'utf8')) } } catch { /* 没有，或者写坏了 */ }
-  const left = { ...limits } // 起来的时候读到的：上次停的时候各条会话在跑什么
+  const left = { ...limits } // 各条会话被 DSH 打断的那一轮的限，「接着跑」照它来：起来的时候读到的，就是崩的时候在跑的
   const running = new Set() // 正在答的会话，不管是不是这条
   let seq = 0
   let thoughts = 0
@@ -310,6 +311,7 @@ export function attach(ctx, { sessionId, cues, on, recall = [], idle = () => tru
     if (event.type === 'turn/end') {
       running.delete(sid)
       const { reason } = event.data ?? {}
+      if (reason?.kind === 'aborted' && reason.reason?.kind === 'disposed') left[sid] = limits[sid] // 没崩，是 DSH 把那条会话收起来了
       if (sid === id && (reason?.kind === 'error' || reason?.kind === 'aborted')) {
         if (reason.kind === 'error') tidy(reason) // 还没到她眼前，这一轮就出错了
         // 出了错、主人点了停：排着的都停在那儿，下一句递进去才接着跑。导演别等它，不然整场不出声
@@ -333,7 +335,7 @@ export function attach(ctx, { sessionId, cues, on, recall = [], idle = () => tru
     if (next === JSON.stringify(limits[sid] ?? {})) return
     if (next === '{}') delete limits[sid]
     else limits[sid] = JSON.parse(next)
-    if (file) try { writeFileSync(file, JSON.stringify(limits), { mode: 0o600 }) } catch { /* 写不进盘，这次开着的时候照样记得 */ }
+    if (file) try { saveJson(file, limits) } catch { /* 写不进盘，这次开着的时候照样记得 */ }
   }
   /** 别的会话：重启以后她换了会话，以前递的那几句可能还排在旧的那条里，主人回去让它接着跑，照样得限 */
   function stray(sid, event) {

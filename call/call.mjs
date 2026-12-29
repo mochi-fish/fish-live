@@ -30,7 +30,7 @@ export function createCall(ctx, config, directory, { desk, look = { cues: [] }, 
   if (ctx.tools && typeof ctx.tools.setRoot !== 'function') throw new Error('这个 DSH 太旧，另开的会话关不掉别的插件的工具，打不了电话。升到 0.3 以上。')
   const pace = { ...PACE, ...given(config.pace) }
   // 合成比说话快，攒一点点就放；两次回复之间也不用隔开
-  const tts = { bufferMs: 250, ahead: 0, ...config.tts }
+  const tts = { bufferMs: 250, ahead: 0, ...given(config.tts) }
   mkdirSync(join(directory, 'calls'), { recursive: true, mode: 0o700 })
   const key = keyOf(join(directory, 'call-key'))
   const sheetFile = join(directory, 'sheet.json')
