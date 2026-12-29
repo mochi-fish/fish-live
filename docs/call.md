@@ -11,10 +11,10 @@
 听写是一个单独的程序，跑在 DSH 那台机器上，不用显卡，占四五百兆内存。先下载（约 170 兆）。用 `dsh plugin add` 装的，脚本在 DSH 的目录里：
 
 ```bash
-node "$DSH_HOME/profiles/web/node_modules/@mochi-fish/fish-live/ears-setup.mjs"
+node "$HOME/.dsh/profiles/web/node_modules/@mochi-fish/fish-live/ears-setup.mjs"
 ```
 
-没设过 `DSH_HOME` 的，把它换成 `~/.dsh`，PowerShell 里是 `$HOME/.dsh`；从仓库装的，在仓库目录里跑 `node ears-setup.mjs`。没装听写就打电话的话，报错里也写着完整的路径。
+设过 `DSH_HOME` 的，把 `$HOME/.dsh` 换成它的路径；桌面版把 `web` 换成 `desktop`；从仓库装的，在仓库目录里跑 `node ears-setup.mjs`。没装听写就打电话的话，报错里也写着完整的路径。
 
 请用普通的 Node（22 以上）跑，别用 DSH 桌面版自带的那个：听写会一直用这份 Node。模型下得慢，可以自己先下好[这个包](https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17.tar.bz2)，把它的路径写在命令后面。
 
@@ -30,7 +30,7 @@ node "$DSH_HOME/profiles/web/node_modules/@mochi-fish/fish-live/ears-setup.mjs"
     call: {} # 写了这一行就能打电话，别的键照旧
 ```
 
-听写不用另外配：插件跟着 DSH 把它开起来，断了重开，和 [`services`](services.md) 里的一样看护，设置和控制台里都多一行「听写」。先写了配置、后装听写的，装好以后在那一行点「打开」。
+听写不用另外配：插件跟着 DSH 把它开起来，断了重开，和 [`services`](services.md) 里的一样看护，设置和控制台里都多一行「听写」。先写了配置、后装听写的，装好以后在那一行点「打开」。DSH 关了，听写也还开着；不想用了，先在控制台的「要开着的东西」里关掉听写，再删 `call` 这一行。
 
 要 DSH 0.3 以上，和直播另开会话的原因一样。`call` 里还能写：
 

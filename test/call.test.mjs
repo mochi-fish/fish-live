@@ -263,6 +263,54 @@ test('她还在问，主人就应了一声：等她问完，那声算回答', as
   assert.deepEqual(w.entries().filter(e => e.type === 'heard').map(e => e.text), ['好呀。'])
 })
 
+test('她问完又接着说别的，主人这时短短答了一声：等她念完就递；没问过话的不算', async t => {
+  const w = build(t)
+  await w.dial('你吃晚饭了吗？我刚刚一直在想这个事情来着。')
+  await w.line('你吃晚饭了吗？')
+  w.played()
+  const line = await w.line('我刚刚一直在想这个事情来着。')
+  assert.deepEqual(await w.talk('没有。', { at: { id: line.id, ms: 300 }, ms: 500 }), { what: 'ack' })
+  assert.equal(w.said.length, 1)
+  w.played()
+  await until(() => w.said.length === 2, '念完了再递')
+  assert.equal(w.said[1], '没有。')
+  w.reply('那从前有一条很大很大的鱼，住在海里。它想去看看外面的世界，你要不要一起去？')
+  const story = await w.line('那从前有一条很大很大的鱼，住在海里。')
+  await w.talk('你点呢。', { at: { id: story.id, ms: 300 }, ms: 500 }) // 「嗯嗯」听岔了，她那时还没问
+  w.played()
+  await w.line('它想去看看外面的世界，你要不要一起去？')
+  w.played()
+  await delay(300)
+  assert.equal(w.said.length, 2)
+})
+
+test('答案和主人应的那声一起到：都递给她', async t => {
+  let back
+  const w = build(t, { answer: text => text.includes('书名') ? new Promise(r => { back = r }) : '我是大肥鱼。' })
+  await w.dial()
+  w.played()
+  await w.talk('上次那本书叫什么来着')
+  w.use(ASK, { say: '', question: '书名' })
+  w.reply('我去翻翻看哦，你先等我一下下好不好呀？')
+  const line = await w.line('我去翻翻看哦，你先等我一下下好不好呀？')
+  back('叫《海底两万里》')
+  await delay(20)
+  await w.talk('嗯。', { at: { id: line.id, ms: 300 }, ms: 300 })
+  w.played()
+  await until(() => w.said.length === 3, '一起递')
+  assert.match(w.said[2], /海底两万里[\s\S]*\n嗯。$/)
+})
+
+test('主人用她问句里的字答话：不是回声；正放着的那句又收进来才是', async t => {
+  const w = build(t)
+  await w.dial('你晚上想吃火锅还是想吃烤鱼呀？我都可以的，反正听你的，你定就好了嘛。')
+  await w.line('你晚上想吃火锅还是想吃烤鱼呀？')
+  w.played()
+  const line = await w.line('我都可以的，反正听你的，你定就好了嘛。')
+  assert.deepEqual(await w.talk('反正听你的，你定就好', { at: { id: line.id, ms: 300 } }), { what: 'none' })
+  assert.deepEqual(await w.talk('想吃火锅。', { at: { id: line.id, ms: 300 } }), { what: 'talk' })
+})
+
 test('招呼没出声，主人又只应了一声：不能把插件带倒', async t => {
   const w = build(t)
   w.call.dial('a')
@@ -362,6 +410,19 @@ test('互相道别：主人也说「拜拜」，她照样念完就挂', async t 
   assert.equal(w.said.length, 2)
   w.played()
   await until(() => w.call.phase === 'off', '挂了')
+})
+
+test('道别写在挂电话的那一句里：前面说过别的也照念；说过一样的不念两遍', async t => {
+  for (const [text, say, more] of [['嗯嗯，今天聊得很开心', '早点睡，晚安，主人。', true], ['好呀，晚安主人，早点睡。', '晚安主人，早点睡哦。', false]]) {
+    const w = build(t, { auto: true })
+    await w.dial()
+    await w.talk('先这样，拜拜')
+    w.say(text)
+    w.use(HANG, { say })
+    w.end()
+    await until(() => w.call.phase === 'off', '挂了')
+    assert.deepEqual(w.lines.slice(1).map(x => x.text).join('|').includes(say), more, text)
+  }
 })
 
 test('挂断那一刻：主人刚说完还没递的、她念到哪儿了，都进记录', async t => {
@@ -473,6 +534,13 @@ test('网页刷新能接着说；关了就挂；换个网页接；两个网页�
   other()
   await until(() => w.call.phase === 'off', '网页关了')
   assert.match(w.call.state('b').error, /网页关了/)
+})
+
+test('插件换版、改配置：请网页自己去连新的一份，DSH 不会替我们断开', async t => {
+  const w = build(t)
+  await w.dial()
+  await w.call.close()
+  assert.deepEqual(w.events.map(e => e[1]).filter(x => x === 'over' || x === 'bye'), ['over', 'bye'])
 })
 
 test('打不通：说清楚为什么，不留半截', async t => {

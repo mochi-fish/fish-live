@@ -9,7 +9,7 @@ export const EARS = { url: 'http://127.0.0.1:17870/', ms: 10_000 }
  * 用安装时抄进来的那份 Node：DSH 自己的程序要是常驻着，更新 DSH 时会换不掉。
  */
 export const earsService = directory => ({
-  id: 'ears', name: '听写', keep: true, check: 'tcp:17870', startMs: 60_000,
+  id: 'fish-call-ears', name: '听写', keep: true, check: 'tcp:17870', startMs: 60_000,
   command: [join(directory, 'ears', process.platform === 'win32' ? 'node.exe' : 'node'), fileURLToPath(new URL('../ears-server.mjs', import.meta.url))],
 })
 

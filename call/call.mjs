@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { createCarry } from '../home.mjs'
 import { keyOf } from '../http.mjs'
 import { openSession } from '../session.mjs'
-import { clean, splitter } from '../text.mjs'
+import { clean, splitter, squash } from '../text.mjs'
 import { createVoice, reachable } from '../voice.mjs'
 import { createEars } from './ears.mjs'
 import { decide, echoes, heardOf, PACE, sizeOf, waitFor } from './talk.mjs'
@@ -95,12 +95,12 @@ export function createCall(ctx, config, directory, { desk, look = { cues: [] }, 
       texts: [], // 主人说完了、还没递给她的话
       notes: [], // 顺便告诉她的，跟着下一次递话走
       nudges: [], // 没人说话时也要递的：{ text, keep }。keep 是没递成还要再递的（想起来的事），隔太久了的提醒不用
-      thinking: undefined, // 她正在想的那一轮：{ turn, given 递了什么, said 写出字了, dropped 不要了, split }
+      thinking: undefined, // 她正在想的那一轮：{ turn, given 递了什么, said 写了什么, dropped 不要了, split }
       heard: undefined, // 主人正在说的那一句
       wondering: undefined, // 正在问本体的事
       leaving: false, // 她说了要挂，念完就挂
       hush: false, // 主人叫停了，等主人再开口
-      nod: undefined, // 她说着的时候主人应的那一声：{ text, n 当时在念哪句 }
+      nod: undefined, // 她问过话、还没说完，主人就短短答的那几声
       quietAt: at, idle: 0, talkedAt: at, clockAt: at, goneAt: undefined,
     }
     record(mine, { type: 'ring' })
@@ -148,7 +148,7 @@ export function createCall(ctx, config, directory, { desk, look = { cues: [] }, 
     text(turn, delta) {
       const t = mine.thinking
       if (call !== mine || t?.turn !== turn || t.dropped) return
-      t.said ||= delta.trim() !== ''
+      t.said += delta
       t.split.push(delta)
     },
     end(turn, reason, { entered = true } = {}) {
@@ -197,9 +197,18 @@ export function createCall(ctx, config, directory, { desk, look = { cues: [] }, 
     mine.nudges.unshift(...nudges.filter(x => x.keep))
     mine.texts.unshift(...texts)
   }
+  /** 她问过话、还在说的时候主人短短答的那几声，算数了：记下来，等着递 */
+  function answered(mine) {
+    const { nod } = mine
+    mine.nod = undefined
+    if (!nod || mine.leaving) return
+    took(mine, { text: nod })
+    mine.texts.push(nod)
+  }
   /** 没人占着就把攒下的话递给她 */
   function pump(mine) {
     if (call !== mine || mine.thinking || mine.heard) return
+    if (!mine.voice.backlog) answered(mine)
     // 主人叫停了，就等主人再开口；主人没说新的，就等她把手上的念完再递别的
     if (mine.hush || !mine.texts.length && (!mine.nudges.length || mine.leaving || mine.voice.backlog)) return
     if (mine.lost) { mine.notes.unshift(LOST(mine.lost)); mine.lost = undefined }
@@ -211,7 +220,7 @@ export function createCall(ctx, config, directory, { desk, look = { cues: [] }, 
     mine.nudges = []
     const turn = ++mine.turn
     mine.thinking = {
-      turn, given,
+      turn, given, said: '',
       split: splitter({ min: 12, max: config.maxReply ?? 3000, first: 4 }, (sentence, marks) => {
         mine.voice.add(sentence, 1, marks.filter(m => m === '平常' || look.cues.includes(m)), turn)
       }),
@@ -234,7 +243,7 @@ export function createCall(ctx, config, directory, { desk, look = { cues: [] }, 
       const said = heardOf(line, at?.id === id ? at.ms : 0, ms)
       if (mine.line?.n === id) amend(mine, mine.line, { cut: said })
       mine.notes.push(cutNote(said, line.slice(said.length) + rest.join('')))
-    } else if (rest.length || t?.said && !t.dropped) {
+    } else if (rest.length || t?.said.trim() && !t.dropped) {
       // 两句之间插进来的：前面那句是听完了的。一句都没出声的，可能是语音坏了
       mine.notes.push(mine.line?.turn === mine.turn ? cutNote(mine.line.text, rest.join('')) : rest.length && mine.voice.stats.error ? LOST(rest.slice(-5)) : UNHEARD)
     }
@@ -292,7 +301,8 @@ export function createCall(ctx, config, directory, { desk, look = { cues: [] }, 
     }
   }
   const wordsOf = u => clean((u.before + u.text).replace(/[【】]/g, ''), 2000)
-  const echoed = (mine, u, text) => u.loud && echoes(text, mine.entries.filter(e => e.type === 'say').slice(-3).map(e => e.text))
+  /** 是她自己的声音又进了话筒。只和正在放的那句比：更早的早放完了，主人用她问句里的字答话很平常 */
+  const echoed = (mine, u, text) => u.loud && echoes(text, mine.entries.filter(e => e.type === 'say').slice(-1).map(e => e.text))
 
   /** 主人说了一句。头一句就先记下这通要交回去：中途崩了，下次起来也能补交 */
   function took(mine, said) {
@@ -319,6 +329,7 @@ export function createCall(ctx, config, directory, { desk, look = { cues: [] }, 
     if (u.cut && what === 'ack') what = 'talk' // 她已经停下了，那就当是说给她听的
     if (what === 'talk' && u.over && !u.cut && echoed(mine, u, text)) what = 'none'
     if (what === 'talk' || what === 'stop') {
+      answered(mine)
       took(mine, { text, ms: u.ms, earsMs: u.earsMs }) // earsMs：最后一次听写花了多久
       // 只剩一点点的让她念完，新的一句排在后面
       if (!u.cut && (over || mine.thinking || what === 'stop')) cut(mine, at)
@@ -328,7 +339,8 @@ export function createCall(ctx, config, directory, { desk, look = { cues: [] }, 
       else mine.texts.push(text)
     } else if (what === 'ack') {
       record(mine, { type: 'ack', text })
-      mine.nod = { text, n: mine.voice.current?.id }
+      // 她这次回复里已经问过话了，这声多半是在答她：等她念完再递
+      if (mine.entries.some(e => e.type === 'say' && e.turn === mine.line?.turn && /[？?]\s*$/.test(e.text))) mine.nod = (mine.nod ?? '') + text
     }
     if (u.cut && what === 'none') mine.nudges.push({ text: FALSE })
     quiet(mine)
@@ -357,7 +369,7 @@ export function createCall(ctx, config, directory, { desk, look = { cues: [] }, 
         question: { type: 'string', description: '要问什么、要做什么，一两句话写完整' },
       }, required: ['say', 'question'], additionalProperties: false },
       run({ say, question }) {
-        if (say && !mine.thinking?.said) mine.thinking?.split.push(String(say))
+        if (say && !mine.thinking?.said.trim()) mine.thinking?.split.push(String(say))
         return wonder(mine, clean(question, 500))
       },
     },
@@ -369,7 +381,9 @@ export function createCall(ctx, config, directory, { desk, look = { cues: [] }, 
       }, required: ['say'], additionalProperties: false },
       run({ say }) {
         if (call !== mine) return '已经挂了。'
-        if (say && !mine.thinking?.said) mine.thinking?.split.push(String(say))
+        const t = mine.thinking
+        // 前面说了别的、还没道别的，这句照念；一样的话不念两遍
+        if (say && t && !squash(t.said).includes(squash(say)) && !echoes(say, [t.said])) t.split.push('\n' + say)
         mine.leaving = true
         return '好，念完就挂。'
       },
@@ -412,14 +426,6 @@ export function createCall(ctx, config, directory, { desk, look = { cues: [] }, 
       return quiet(mine)
     }
     if (mine.leaving) return hang(mine)
-    const { nod } = mine
-    mine.nod = undefined
-    // 她还在问，主人就应了：等她问完，那一声就是回答
-    if (nod && mine.line && nod.n === mine.line.n && /[？?]\s*$/.test(mine.line.text)) {
-      took(mine, { text: nod.text })
-      mine.texts.push(nod.text)
-      return pump(mine)
-    }
     if (now() - mine.talkedAt > pace.giveUpMs) return hang(mine, '太久没人说话，挂了。')
     const wait = pace.idleMs[mine.idle]
     if (wait !== undefined && now() - mine.quietAt >= wait && (mine.hush || !mine.nudges.length)) {
@@ -438,6 +444,7 @@ export function createCall(ctx, config, directory, { desk, look = { cues: [] }, 
     // 她没念完的、主人刚说完还没递出去的，都记下来
     const { now: line, id, ms } = mine.voice?.clear() ?? {}
     if (line !== undefined && mine.line?.n === id) amend(mine, mine.line, { cut: heardOf(line, at?.id === id ? at.ms : 0, ms) })
+    answered(mine)
     const u = mine.heard
     const last = u && wordsOf(u)
     if (last && !echoed(mine, u, last) && !['none', 'ack'].includes(decide(last, { ms: u.ms, over: u.over, loud: u.loud }))) took(mine, { text: last })
@@ -576,6 +583,7 @@ export function createCall(ctx, config, directory, { desk, look = { cues: [] }, 
       clearTimeout(later)
       const mine = call
       if (mine) hang(mine)
+      for (const p of pages) p.send('bye', {}) // 换版、改配置时 DSH 不会替我们断开，请网页自己去连新的一份
       await mine?.session?.close() // 记录没交成的留在盘上，下次起来再交
     },
   }

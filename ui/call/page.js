@@ -45,12 +45,13 @@ let state = { phase: 'off' }
 let mic, model, talking = false, muted = false
 let spokeAt // 主人刚说完的时刻，等着看她多久出声
 let bubble // 她这句的气泡
-let calm // 说完一会儿，表情收回来
+let calm // 不说话了，过一会儿表情收回来
 let offline = false // 和 DSH 断开了
 let working = false // 点过了，还没弄完
 let opening = 0 // 第几次开话筒：等权限的时候挂了、换了，先开的那个就不要了
 let left // 点挂断那一刻她说到哪儿
 let parting = false // 点过挂断，还没送到
+let hungAt = -Infinity // 上一次点挂断的时刻
 const cue = names => { for (const name of names ?? []) model?.cue(name) }
 
 const player = window.createPlayer({
@@ -68,8 +69,11 @@ const player = window.createPlayer({
     bubble.append(small)
     quietly(post('began/' + line.id, { lag }))
   },
-  quiet() { $('caption').textContent = '' },
-  finish() { calm = setTimeout(() => model?.cue('平常'), 5000) },
+  quiet() {
+    $('caption').textContent = ''
+    clearTimeout(calm)
+    calm = setTimeout(() => model?.cue('平常'), 5000)
+  },
 })
 ;(function lips() {
   $('mouth').setAttribute('ry', 3 + player.mouth() * 20)
@@ -80,8 +84,15 @@ const player = window.createPlayer({
 
 let n = Date.now() % 1e9 // 第几句。刷新以后接着往上数，不和前面的重
 let sending = Promise.resolve() // 一样一样送，先后不乱
-/** 送一样东西，返回她那边怎么答；这句已经不算了就不送 */
-const send = (what, more, sound) => sending = sending.then(() => post(what, more, sound)).catch(err => { complain(err.message); return {} })
+let begun // 她那边知道主人开口了的是第几句
+/** 送一样东西，返回她那边怎么答 */
+const send = (what, more, sound) => sending = sending.then(async () => {
+  // 开口那一下正好断着线，没送到：补上，不然整句她都不认
+  if ((what === 'listen' || what === 'finish') && begun !== more.n) { await post('begin', { n: more.n }); begun = more.n }
+  const got = await post(what, more, sound)
+  if (what === 'begin') begun = more.n
+  return got
+}).catch(err => { complain(err.message); return {} })
 
 const hearing = {
   begin() {
@@ -184,6 +195,7 @@ setInterval(draw, 500)
 
 /** 挂断。这边马上静下来，断着线也一样；正说着的那句先送去听写，好记下来 */
 async function hangup() {
+  hungAt = performance.now()
   left = player.at
   mic?.mute(true)
   player.halt()
@@ -200,7 +212,7 @@ async function hangup() {
 
 // 电话现在怎样，只听事件流的：这几样的答复可能比它晚到，内容是旧的
 $('go').onclick = async () => {
-  if (working) return
+  if (working || performance.now() - hungAt < 600) return // 双击「挂断」，第二下会落在「打电话」上
   working = true
   const fresh = state.phase === 'off' // 等话筒的时候电话挂了，不能又拨一通
   complain()
@@ -212,6 +224,7 @@ $('go').onclick = async () => {
     if (fresh) {
       $('log').replaceChildren()
       muted = parting = false
+      spokeAt = undefined
       await post('dial')
     }
   } catch (err) {
@@ -226,7 +239,7 @@ $('end').onclick = () => quietly(hangup())
 $('mute').onclick = () => { muted = !muted; mic?.mute(muted); draw() }
 $('mics').onchange = async () => {
   kept('localStorage', 'mic', $('mics').value)
-  if (state.phase === 'off') return // 没在打，下一通再用
+  if (state.phase === 'off' || !state.mine) return // 没在打，或者在别的网页打，下次再用
   deafen()
   await quietly(listen())
   draw()
@@ -255,30 +268,37 @@ function update(next) {
 const fit = () => { $('stage').style.transform = `scale(${$('her').clientHeight / 1080})` }
 new ResizeObserver(fit).observe($('her'))
 
-const events = new EventSource(base + 'events?seat=' + seat)
-const on = (type, f) => events.addEventListener(type, e => { f(JSON.parse(e.data)); draw() })
-on('state', update)
-on('line', line => player.play(line))
-on('stop', () => {
-  if (player.at) bubble?.classList.add('cut') // 正放着才是被打断，放完了的不算
-  player.halt()
-  player.volume(1)
-})
-on('go', () => player.volume(1))
-on('thinking', ({ on }) => { state.thinking = on })
-on('heard', ({ text, what }) => {
-  player.volume(1)
-  if (what !== 'talk') spokeAt = undefined
-  if (what === 'none') return
-  put(el(what === 'ack' ? 'me half' : 'me', text))
-})
-on('moved', () => { player.halt(); deafen(); put(el('note', '换到另一个网页接了')) })
-on('over', ({ why }) => { put(el('note', why ?? '挂了')) })
-events.onerror = () => { offline = true; draw() }
-events.onopen = () => {
-  offline = false
-  if (parting) { parting = false; send('hangup') }
-  // 刷新之前、断线那会儿说到一半的，后半句不会再送了：说一声，不然她一直等着
-  if (!talking) send('drop', { n })
-  draw()
+function connect() {
+  const events = new EventSource(base + 'events?seat=' + seat)
+  const on = (type, f) => events.addEventListener(type, e => { f(JSON.parse(e.data)); draw() })
+  on('state', update)
+  on('line', line => player.play(line))
+  on('stop', () => {
+    if (player.at) bubble?.classList.add('cut') // 正放着才是被打断，放完了的不算
+    player.halt()
+    player.volume(1)
+  })
+  on('go', () => player.volume(1))
+  on('thinking', ({ on }) => { state.thinking = on })
+  on('heard', ({ text, what }) => {
+    player.volume(1)
+    if (what !== 'talk') spokeAt = undefined
+    if (what === 'none') return
+    put(el(what === 'ack' ? 'me half' : 'me', text))
+  })
+  on('moved', () => { player.halt(); deafen(); put(el('note', '换到另一个网页接了')) })
+  on('over', ({ why }) => { put(el('note', why ?? '挂了')) })
+  // 插件不在的那几秒 DSH 回 404，浏览器碰到这个就不再自己连了
+  const lost = () => { offline = true; draw() }
+  const again = () => { events.close(); lost(); setTimeout(connect, 3000) }
+  on('bye', again)
+  events.onerror = () => events.readyState === EventSource.CLOSED ? again() : lost()
+  events.onopen = () => {
+    offline = false
+    if (parting) { parting = false; send('hangup') }
+    // 刷新之前、断线那会儿说到一半的，后半句不会再送了：说一声，不然她一直等着
+    if (!talking) { send('drop', { n }); player.volume(1) }
+    draw()
+  }
 }
+connect()

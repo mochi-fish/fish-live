@@ -32,6 +32,7 @@ window.createPlayer = function createPlayer({ base, query = '', silent = false, 
     const abort = new AbortController()
     const mine = playing = { line, stop() { abort.abort(); for (const n of nodes) n.stop() } }
     let at = 0
+    let whole = false // 声音下全了
     try {
       await audio.resume()
       const res = await fetch(base + 'audio/' + id + query, { signal: abort.signal })
@@ -39,7 +40,7 @@ window.createPlayer = function createPlayer({ base, query = '', silent = false, 
       let rest = new Uint8Array(0)
       for (const reader = res.body.getReader();;) {
         const { done, value } = await reader.read()
-        if (done) break
+        if (done) { whole = true; break }
         const all = new Uint8Array(rest.length + value.length)
         all.set(rest); all.set(value, rest.length)
         const n = all.length >> 1
@@ -70,14 +71,17 @@ window.createPlayer = function createPlayer({ base, query = '', silent = false, 
       playing = undefined
       quiet()
       finish(line)
-      if (!silent) tell(id)
+      if (!silent) tell(id, whole)
     }, Math.max(0, at - audio.currentTime) * 1000 + 150)
   }
-  /** 告诉她这句念完了。断线时报不上去的接着报，不然接回来这句又要从头念一遍；换了下一句或者叫停了就算了 */
-  function tell(id) {
-    owed = id
+  /**
+   * 告诉她这句念完了。断线时报不上去的接着报，不然接回来这句又要从头念一遍；换了下一句或者叫停了就算了。
+   * 声音没下全的只报一次：报不上去，接回来时她会把整句重新送来。
+   */
+  function tell(id, whole) {
+    if (whole) owed = id
     fetch(base + 'ended/' + id + query, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })
-      .then(() => { if (owed === id) owed = undefined }, () => setTimeout(() => { if (owed === id) tell(id) }, 1000))
+      .then(() => { if (owed === id) owed = undefined }, () => setTimeout(() => { if (owed === id) tell(id, whole) }, 1000))
   }
   function halt() {
     playing?.stop()

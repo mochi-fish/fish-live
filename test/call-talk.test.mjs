@@ -6,16 +6,16 @@ import { FRAME, Segmenter } from '../ui/call/segment.js'
 
 test('她在说的时候：应声不打断，叫停马上停，正事够长才算', () => {
   const over = (text, ms = 800) => decide(text, { ms, over: true })
-  for (const t of ['嗯。', '嗯嗯', '对对对', '好的好的', '哈哈哈哈', '真的吗？', '然后呢', 'OK']) assert.equal(over(t), 'ack', t)
+  for (const t of ['嗯。', '嗯嗯', '对对对', '好的好的', '哈哈哈哈', '真的吗？', '然后呢', 'OK', '别停', '不要停。', '对了对了']) assert.equal(over(t), 'ack', t)
   for (const t of ['停', '等一下', '等等等等', '别说了', '你先别说了', '不要说了', '安静。', 'stop']) assert.equal(over(t), 'stop', t)
-  for (const t of ['不对', '听我说', '那明天下雨吗', '嗯那明天呢，去不去', '不要停']) assert.equal(over(t), 'talk', t)
+  for (const t of ['不对', '听我说', '那明天下雨吗', '嗯那明天呢，去不去', '不要这样', '哦对了，', 'wait I heard this one before', '다른 이야기 해 줘']) assert.equal(over(t), 'talk', t)
   for (const t of ['我', '你好']) assert.equal(over(t), 'short', t)
   assert.equal(over('那明天下雨吗', 400), 'short') // 才说了 0.4 秒
   assert.equal(over('。'), 'none')
 })
 
 test('她没在说：应声就是回答，只有叫她等一等才不接话', () => {
-  for (const t of ['嗯', '对', '好', '不要', '别', '你好呀']) assert.equal(decide(t), 'talk', t)
+  for (const t of ['嗯', '对', '好', '不要', '别', '你好呀', '停了。', '等你。', '别等了']) assert.equal(decide(t), 'talk', t)
   for (const t of ['等一下', '停', '安静']) assert.equal(decide(t), 'stop', t)
   assert.equal(decide(' 。 '), 'none')
   // 喘气也会被听成一个字；说得够长的才算
@@ -38,13 +38,13 @@ test('她道过别了：主人也道一声别，不算还有话说', () => {
   for (const over of [true, false]) {
     const bye = text => decide(text, { ms: 900, over, leaving: true })
     for (const t of ['拜拜。', '嗯嗯，拜拜！', '晚安', '好的，明天见']) assert.equal(bye(t), 'ack', t)
-    assert.equal(bye('等等，还有一件事没说'), 'talk')
+    for (const t of ['等等，还有一件事没说', '哦对了，']) assert.equal(bye(t), 'talk', t)
   }
   assert.equal(decide('拜拜'), 'talk')
 })
 
 test('停在「然后」「因为」上多等一会儿；字数；念到哪儿了；自己的回声', () => {
-  for (const t of ['我昨天去了，然后', '因为', '那个……']) assert.equal(waitFor(t), PACE.moreMs, t)
+  for (const t of ['我昨天去了，然后', '因为', '那个……', '哦对了，']) assert.equal(waitFor(t), PACE.moreMs, t)
   for (const t of ['我昨天去了。', '你吃饭了吗？']) assert.equal(waitFor(t), PACE.endMs, t)
   assert.equal(sizeOf('我用 Claude Code 写的'), 6)
   assert.equal(heardOf('今天天气真不错', 1000, 2000), '今天天气')
