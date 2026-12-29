@@ -162,12 +162,19 @@ test('导演：一大波便宜礼物，贵的照样列，别的说清总数；�
     const { text } = s.asked[0]
     for (const x of ['"加油"', '开通了舰长', '"老板"："送了大火箭 ×1"', '"聊0"', '"聊17"']) assert.ok(text.includes(x), x)
     assert.equal(text.match(/^- 礼物 /gm).length, 10)
-    const people = Math.min(n - 9, n / 2)
-    assert.ok(text.includes(`（礼物太多，只列了最贵的 10 份。没列的还有 ${(n - 9) * 2} 个，是 ${people} 个人送的，一共 ${Number(((n - 9) * 0.2).toFixed(2))} 元）`), text)
+    assert.ok(text.includes(`（礼物太多，只列了最贵的 10 份。没列的还有 ${(n - 9) * 2} 个，是 ${n / 2} 个人送的，一共 ${Number(((n - 9) * 0.2).toFixed(2))} 元）`), text)
     assert.ok(!text.includes('条没列'))
     return text.length
   })
   assert.ok(longest[1] - longest[0] < 20, String(longest))
+})
+
+test('导演：礼物的价钱写成字也照样加，没写价钱的只说几个', () => {
+  const s = stageFor()
+  for (const yuan of ['5', 5, '5']) s.d.take(gift('甲', '打气棒', 1, yuan))
+  for (let i = 0; i < 2; i++) s.d.take(gift('乙', '小花花', 1))
+  s.run(3100)
+  assert.equal(s.asked[0].text, '【直播间】\n- 礼物 "甲"："送了打气棒 ×3"（一共 15 元）\n- 礼物 "乙"："送了小花花 ×2"')
 })
 
 test('礼物里别人写的字照样包着，冒充不了导播和总数', () => {

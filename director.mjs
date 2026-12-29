@@ -22,7 +22,6 @@ const urgent = e => e.kind === 'sc' || e.kind === 'guard'
 const isGift = e => e.kind === 'gift'
 const MAX_GIFTS = 10 // 一批里最多单列这么多份礼物
 const GIFT = /^(.*?)(?: ×(\d+))?$/ // 「送了小电视 ×3」：送了什么，几个
-const sum = (list, of) => list.reduce((n, e) => n + of(e), 0)
 const money = n => Number(n.toFixed(2)) // 几个 0.1 加起来会多出一串零头
 
 /** 外面来的一条事件 → 干净的一条；不能用的返回 undefined。 */
@@ -32,7 +31,7 @@ export function normalize(raw, blocked = () => false) {
   const text = clean(raw?.text, urgent({ kind }) ? 200 : 100)
   if (!text && kind !== 'guard' && kind !== 'gift') return
   if (blocked(user) || blocked(text)) return
-  return { kind, user, text, ...raw.yuan > 0 && { yuan: raw.yuan } }
+  return { kind, user, text, ...raw.yuan > 0 && { yuan: Number(raw.yuan) } } // 控制台送来的可能是字，礼物的钱要相加
 }
 
 /**
@@ -42,11 +41,14 @@ export function normalize(raw, blocked = () => false) {
  */
 export function batchText(events, omitted = {}) {
   const say = e => `${JSON.stringify(e.user)}：${JSON.stringify(e.text)}${e.times > 1 && e.yuan ? `（一共 ${money(e.yuan)} 元）` : ''}`
-  const rest = events.filter(isGift).sort((a, b) => (b.yuan ?? 0) - (a.yuan ?? 0)).slice(MAX_GIFTS)
+  const gifts = events.filter(isGift).sort((a, b) => b.yuan - a.yuan)
+  const top = gifts.slice(0, MAX_GIFTS)
+  const rest = gifts.slice(MAX_GIFTS)
+  const sum = key => rest.reduce((n, e) => n + e[key], 0)
   const people = new Set(rest.map(e => e.id ?? e.user)).size
-  const yuan = money(sum(rest, e => e.yuan ?? 0))
-  const summary = `（礼物太多，只列了最贵的 ${MAX_GIFTS} 份。没列的还有 ${sum(rest, e => e.num ?? 1)} 个，是 ${people} 个人送的${yuan ? `，一共 ${yuan} 元` : ''}）`
-  const live = events.filter(e => viewer(e) && !rest.includes(e)).map(e => `- ${KINDS[e.kind]} ${say(e)}`)
+  const yuan = money(sum('yuan'))
+  const summary = `（礼物太多，只列了最贵的 ${MAX_GIFTS} 份。没列的还有 ${sum('num')} 个，是 ${people} 个人送的${yuan ? `，一共 ${yuan} 元` : ''}）`
+  const live = events.filter(e => isGift(e) ? top.includes(e) : viewer(e)).map(e => `- ${KINDS[e.kind]} ${say(e)}`)
   const part = (head, lines, more, name) => lines.length || more
     ? [head, ...lines, ...more ? [`（${name}太多，另有 ${more} 条没列）`] : []] : []
   return [
@@ -110,12 +112,11 @@ export function createDirector({ ask, busy, backlog, blocked, now = Date.now, pa
   /** 攒一份礼物。同一个人在这一批里又送了同一样，加到前一份上。场记和舞台页还是一份一份的，所以不动 event */
   function hold(event, id) {
     const [, what, num = 1] = event.text.match(GIFT)
-    const same = pending.find(e => isGift(e) && e.id === id && e.user === event.user && e.what === what)
-    if (!same) { pending.push({ ...event, id, what, num: Number(num), times: 1 }); return }
+    let same = pending.find(e => isGift(e) && e.id === id && e.user === event.user && e.what === what)
+    if (!same) pending.push(same = { ...event, id, what, num: 0, yuan: 0, times: 0 })
     same.num += Number(num)
-    same.times++
-    same.text = `${what} ×${same.num}`
-    if (event.yuan) same.yuan = (same.yuan ?? 0) + event.yuan
+    same.yuan += event.yuan ?? 0
+    if (++same.times > 1) same.text = `${what} ×${same.num}`
   }
 
   /**
