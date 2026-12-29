@@ -25,6 +25,7 @@
 <a href="docs/danmaku.md">Bilibili Chat (ZH)</a> ｜
 <a href="docs/voice.md">Real Voice (ZH)</a> ｜
 <a href="#-playing-games-on-stream">Games</a> ｜
+<a href="#-calling-her">Calls</a> ｜
 <a href="#-not-done-not-tried">Not Done Yet</a> ｜
 <a href="SECURITY.md">Security</a>
 
@@ -32,7 +33,7 @@
 
 ---
 
-**`fish-live`** lets "大肥鱼" (*Big Fat Fish*) run her own live stream: **chat comes in, she thinks, she decides what to say, and it is spoken in her voice**, with subtitles and lip movement on screen. It is a plugin for DSH (built on DeepSeek Harness), needs no changes to the host's source, and has no runtime dependencies. It takes real chat from Bilibili, or fake chat you send yourself for a rehearsal, and she can play Minecraft or RimWorld while streaming.
+**`fish-live`** lets "大肥鱼" (*Big Fat Fish*) run her own live stream: **chat comes in, she thinks, she decides what to say, and it is spoken in her voice**, with subtitles and lip movement on screen. It is a plugin for DSH (built on DeepSeek Harness), needs no changes to the host's source, and has no runtime dependencies. It takes real chat from Bilibili, or fake chat you send yourself for a rehearsal, and she can play Minecraft or RimWorld while streaming. Off stream, you can also call her.
 
 🐟 **[How she came to be: `mochi-fish/dsh-fish`](https://github.com/mochi-fish/dsh-fish)** — Connect her everyday session and the one on stage is the same her. Her persona and memory are not in this repository.
 
@@ -150,6 +151,12 @@ A second sealed session does the playing, with only the tools for that game, so 
 
 You download both mods yourself. None of their code is included here.
 
+## 📞 Calling Her
+
+When she is not streaming, you can have a one-to-one voice call with her in the browser. You talk, she answers in her own voice, and you can interrupt at any time: she stops at once and listens. The words come from her own everyday model and the voice is the one used on stream. Your speech is transcribed on your own machine, never sent elsewhere, and no recording is kept.
+
+Set `session`, `port` and `call: {}`, [install the transcriber](docs/call.md#装听写) once, and a 「打电话」 (call) button appears under 「设置 → 直播」 in DSH. Please wear headphones. A separate session takes the call and hands the notes back to her everyday session afterwards. Calls are stored apart from streams and never reach the stage page. See **[Calling her (ZH)](docs/call.md)**.
+
 ## 📚 Documentation (in Chinese)
 
 | Document | Contents |
@@ -161,6 +168,7 @@ You download both mods yourself. None of their code is included here.
 | [Programs the plugin starts for you](docs/services.md) | The `services` setting: voice tunnel, OBS, Bililive_dm, games |
 | [Live2D models](docs/live2d.md) | Downloading the components, expressions and motions, your own cues |
 | [Minecraft](docs/minecraft.md), [RimWorld](docs/rimworld.md) | Installing the mods, how play works, known quirks |
+| [Calling her](docs/call.md) | Installing the transcriber, settings, interrupting, the briefing and notes, how long she takes to answer |
 | [Other settings and files](docs/config.md) | Persona, blocked words, pacing, and which files hold keys in plain text |
 | [Development and releases](docs/development.md) | Tests, trying it on a real DSH, publishing to npm by tag |
 
@@ -171,6 +179,7 @@ You download both mods yourself. None of their code is included here.
 - **Silencing on Bilibili, and stopping the OBS broadcast when she ends the stream**: tested only against simulated services, not specifically checked on a real stream.
 - **Minecraft**: she has played several sessions on a real server (MaiCraft 1.0.0-rc5). Walking, crafting, typing, and storing and taking items through an AE2 network have all worked. Queued tasks and resuming after a disconnect have only been run against a simulated game. She reads the surroundings as text and cannot see screenshots. 1.0.0-rc5 cannot list what is in an AE2 network, so she has to ask for items by name. MaiCraft's dev branch can (checked against the source at 12a6953), but that has not been tried in a real game.
 - **RimWorld**: four sessions in the real game (1.7, a little over 200 mods). Starting a colony, building, farming, research, loading a save and fighting animals all worked, and the last part of one session was broadcast. Answering chat and talking about the game in separate turns was added later and has only been run against a simulation. Pop-ups and text from mods go on stream as they are, so check your mod list before a public stream.
+- **Calls**: run end to end on a real DSH and a real browser with a fake model, a fake voice and real transcription. Not tried with the real her yet.
 - **Changing sessions during a very long stream (hundreds of turns)**: not done. When DSH wants to compact the session, its extra request is blocked here and that turn gets no answer. Ending the stream and starting again fixes it.
 - **DSH versions**: run together with dsh-fish, fish-bridge and fish-ledger, with a fake model, on six versions from 0.2.1-rc.4 to 0.4.0-alpha.1. See the [multi-version check (ZH)](https://github.com/mochi-fish/fish-sessionless/blob/main/tools/README.md#host-checkmjs在真的-dsh-上试插件).
 
@@ -178,13 +187,13 @@ You download both mods yourself. None of their code is included here.
 
 - Run the tests with `npm ci --ignore-scripts && npm test`. They only talk to fake services on your own machine and use made-up chat and names. More in [Development and releases (ZH)](docs/development.md).
 - Report security problems privately through GitHub's **Report a vulnerability**, as described in **[SECURITY.md](SECURITY.md)**. Please don't open a public issue.
-- `$DSH_HOME/fish-live/` holds raw chat, recordings and keys in plain text. Only your own user can read it, so don't pass it on. The full list is under [Files (ZH)](docs/config.md#文件).
+- `$DSH_HOME/fish-live/` holds raw chat, recordings and keys in plain text, and `$DSH_HOME/fish-call/` holds what was said in calls. Only your own user can read them, so don't pass them on. The full list is under [Files (ZH)](docs/config.md#文件).
 
 ## ⚖️ License & Acknowledgements
 
 Code, documents and artwork are released under the **[MIT License](LICENSE)**.
 
-The pacing for batching chat and filling silences follows the defaults of **[Amaidesu](https://github.com/Mai-with-u/Amaidesu)** (MIT). `qr.mjs`, which draws QR codes, comes from **[dsh-fish](https://github.com/mochi-fish/dsh-fish)** (MIT). [Bililive_dm](https://www.danmuji.org/) (弹幕姬), MaiCraftMod, ClaudeBridge and the Live2D components are installed by you and not distributed here. Their sources, and the licenses of the last three, are in **[THIRD-PARTY-NOTICES](THIRD-PARTY-NOTICES)**.
+The pacing for batching chat and filling silences follows the defaults of **[Amaidesu](https://github.com/Mai-with-u/Amaidesu)** (MIT). `qr.mjs`, which draws QR codes, comes from **[dsh-fish](https://github.com/mochi-fish/dsh-fish)** (MIT). [Bililive_dm](https://www.danmuji.org/) (弹幕姬), MaiCraftMod, ClaudeBridge, the Live2D components and the transcriber with its model are installed by you and not distributed here. Detecting speech during a call uses the weights of **[Silero VAD](https://github.com/snakers4/silero-vad)** (MIT), which are included. Sources and licenses are in **[THIRD-PARTY-NOTICES](THIRD-PARTY-NOTICES)**.
 
 This project is not affiliated with DeepSeek, DSH, Bilibili or Live2D.
 

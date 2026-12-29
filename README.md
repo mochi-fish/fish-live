@@ -25,6 +25,7 @@
 <a href="docs/danmaku.md">接 B 站弹幕</a> ｜
 <a href="docs/voice.md">换成真的语音</a> ｜
 <a href="#-边播边玩">边播边玩</a> ｜
+<a href="#-和她打电话">和她打电话</a> ｜
 <a href="#-还没做和没试过的">还没做</a> ｜
 <a href="SECURITY.md">安全报告</a>
 
@@ -32,7 +33,7 @@
 
 ---
 
-**`fish-live`** 让「大肥鱼」自己开直播：**弹幕进来，她想，她决定说什么，再用她的声音念出来**，画面上有字幕和口型。它是一个 DSH（基于 DeepSeek Harness）插件，不改宿主源码，没有运行时依赖。能收 B 站的真弹幕，也能自己发假的来彩排；能一边播一边玩 Minecraft 或 RimWorld。
+**`fish-live`** 让「大肥鱼」自己开直播：**弹幕进来，她想，她决定说什么，再用她的声音念出来**，画面上有字幕和口型。它是一个 DSH（基于 DeepSeek Harness）插件，不改宿主源码，没有运行时依赖。能收 B 站的真弹幕，也能自己发假的来彩排；能一边播一边玩 Minecraft 或 RimWorld；不播的时候，还能和她打电话。
 
 🐟 **[她是怎么长出来的 `mochi-fish/dsh-fish`](https://github.com/mochi-fish/dsh-fish)** —— 接上她平时那条会话，台上的就是平时那个她；人设和记忆都不在这个仓库里。
 
@@ -150,6 +151,12 @@ dsh plugin --profile web add @mochi-fish/fish-live
 
 两个 mod 都要自己下载，这里不带它们的代码。
 
+## 📞 和她打电话
+
+不播的时候，可以在浏览器里和她一对一打电话：你说，她用自己的声音答，说话随时能插嘴，她会马上停下来听。想话的是她自己平时用的模型，声音用直播那一套；你的声音在本机听写，不送到外面，也不留录音。
+
+配置里写上 `session`、`port` 和 `call: {}`，[装好听写](docs/call.md#装听写)，DSH「设置 → 直播」里就多一个「打电话」。请戴耳机。接电话的是另一条会话，挂了以后把记录交回她平时那条；电话的内容和直播分开放，不会上舞台。见 **[和她打电话](docs/call.md)**。
+
 ## 📚 文档
 
 | 文档 | 讲什么 |
@@ -161,6 +168,7 @@ dsh plugin --profile web add @mochi-fish/fish-live
 | [要开着的东西，交给插件开](docs/services.md) | `services` 的写法：语音隧道、OBS、弹幕姬、游戏 |
 | [Live2D 模型](docs/live2d.md) | 下载组件、表情和动作、自己写标记 |
 | [玩 Minecraft](docs/minecraft.md)、[玩 RimWorld](docs/rimworld.md) | 装 mod、怎么玩起来的、已知的脾气 |
+| [和她打电话](docs/call.md) | 装听写、配置、怎么插嘴、通话单和记录、要等多久 |
 | [别的配置和文件](docs/config.md) | 人设、敏感词、攒弹幕的节奏，哪些文件里有明文钥匙 |
 | [开发和发版](docs/development.md) | 跑测试、在真的 DSH 上试、打标签发 npm |
 
@@ -171,6 +179,7 @@ dsh plugin --profile web add @mochi-fish/fish-live
 - **B 站真禁言、她下播时叫 OBS 停推流**：只对着模拟的服务测过，没在真的直播里专门验过。
 - **Minecraft**：她在真的服务器里玩过几场（MaiCraft 1.0.0-rc5），走路、合成、打字、从 AE2 网络存取都成过。排队和断线后接着做，只对着模拟的游戏端跑过。看不了游戏截图，只读文字的周围情况。AE2 网络里有什么，1.0.0-rc5 列不出来，只能点名要；MaiCraft 的 dev 分支（对着 12a6953 的源码核对过）点开终端就能列，还没在真的游戏里试过。
 - **RimWorld**：在真的游戏里（1.7，两百来个模组）玩过四场，自己开局、盖房、种地、研究、读档接着玩、打野兽都成，其中一场的最后一段推了流。弹幕和游戏的事分两轮讲是那以后加的，只对着模拟的跑过。模组带来的弹窗和文字会照样上直播，公开播之前先看看模组列表。
+- **打电话**：在真的 DSH 和浏览器里用假模型、假声音、真听写打通过，还没跟真的她打过。
 - **一场很长（几百轮）时换会话**：还没做。DSH 要压缩会话的时候，附带的请求会被这里拦下来，那一轮就答不出来；收播再开就好。
 - **DSH 版本**：和 dsh-fish、fish-bridge、fish-ledger 一起，用假模型在 0.2.1-rc.4 到 0.4.0-alpha.1 的六个版本上跑过，见[多版本检查](https://github.com/mochi-fish/fish-sessionless/blob/main/tools/README.md#host-checkmjs在真的-dsh-上试插件)。
 
@@ -178,13 +187,13 @@ dsh plugin --profile web add @mochi-fish/fish-live
 
 - 跑测试：`npm ci --ignore-scripts && npm test`。测试只连本机的假服务，用编出来的弹幕和名字。更多见[开发和发版](docs/development.md)。
 - 安全问题请按 **[SECURITY.md](SECURITY.md)** 用 GitHub 的 **Report a vulnerability** 私下报告，不要开公开的 issue。
-- `$DSH_HOME/fish-live/` 里有弹幕原文、录音和明文的钥匙，只有本人能读，别打包给别人。清单见[文件](docs/config.md#文件)。
+- `$DSH_HOME/fish-live/` 里有弹幕原文、录音和明文的钥匙，`$DSH_HOME/fish-call/` 里有电话说了什么，只有本人能读，别打包给别人。清单见[文件](docs/config.md#文件)。
 
 ## ⚖️ 许可与致谢
 
 代码、文档和配图用 **[MIT License](LICENSE)**。
 
-攒弹幕和冷场的节奏参考了 **[Amaidesu](https://github.com/Mai-with-u/Amaidesu)**（MIT）的缺省值。画二维码的 `qr.mjs` 取自 **[dsh-fish](https://github.com/mochi-fish/dsh-fish)**（MIT）。[弹幕姬](https://www.danmuji.org/)、MaiCraftMod、ClaudeBridge 和 Live2D 的组件都由使用者自己装，不随仓库分发，出处和后三样的许可见 **[THIRD-PARTY-NOTICES](THIRD-PARTY-NOTICES)**。
+攒弹幕和冷场的节奏参考了 **[Amaidesu](https://github.com/Mai-with-u/Amaidesu)**（MIT）的缺省值。画二维码的 `qr.mjs` 取自 **[dsh-fish](https://github.com/mochi-fish/dsh-fish)**（MIT）。[弹幕姬](https://www.danmuji.org/)、MaiCraftMod、ClaudeBridge、Live2D 的组件和听写用的程序、模型都由使用者自己装，不随仓库分发。打电话时判断有没有人在说话，用的是 **[Silero VAD](https://github.com/snakers4/silero-vad)**（MIT）的权重，随仓库分发。出处和许可见 **[THIRD-PARTY-NOTICES](THIRD-PARTY-NOTICES)**。
 
 本项目与 DeepSeek、DSH 官方、哔哩哔哩和 Live2D 没有关系。
 
