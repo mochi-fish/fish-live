@@ -193,6 +193,7 @@ You download both mods yourself. None of their code is included here.
 ## 🤝 Contributing & Security
 
 - Run the tests with `npm ci --ignore-scripts && npm test`. They only talk to fake services on your own machine and use made-up chat and names. More in [Development and releases (ZH)](docs/development.md).
+- Run the benchmark with `npm run bench` (a minute or two): how much time the plugin adds between a chat message and her voice, what gets lost in a flood, whether sentences are split in the right place. Each item is explained in [bench/README.md (ZH)](bench/README.md).
 - Report security problems privately through GitHub's **Report a vulnerability**, as described in **[SECURITY.md](SECURITY.md)**. Please don't open a public issue.
 - `$DSH_HOME/fish-live/` holds raw chat, recordings and keys in plain text. Only your own user can read it, so don't pass it on. The full list is under [Files (ZH)](docs/config.md#文件).
 

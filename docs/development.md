@@ -9,6 +9,8 @@ npm ci --ignore-scripts
 npm test
 ```
 
+改了会影响快慢、或者弹幕和切句这类判断的地方，前后各跑一遍 `npm run bench`，看看数变了没有。每一项说的是什么、怎么和以前比，见 [bench/README.md](../bench/README.md)。
+
 在真的 DSH 上试，用 [fish-sessionless](https://github.com/mochi-fish/fish-sessionless) 的 `tools/host-check.mjs`（要 Node 24）。两个仓库放在一起时：
 
 ```

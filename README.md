@@ -193,6 +193,7 @@ dsh plugin --profile <你的 profile> add @mochi-fish/fish-live
 ## 🤝 参与和安全
 
 - 跑测试：`npm ci --ignore-scripts && npm test`。测试只连本机的假服务，用编出来的弹幕和名字。更多见[开发和发版](docs/development.md)。
+- 跑评测：`npm run bench`，一两分钟，看弹幕到她开口多花多少时间、刷屏时漏不漏、话断得对不对。每一项说的是什么见 [bench/README.md](bench/README.md)。
 - 安全问题请按 **[SECURITY.md](SECURITY.md)** 用 GitHub 的 **Report a vulnerability** 私下报告，不要开公开的 issue。
 - `$DSH_HOME/fish-live/` 里有弹幕原文、录音和明文的钥匙，只有本人能读，别打包给别人。清单见[文件](docs/config.md#文件)。
 
