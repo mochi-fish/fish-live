@@ -1,6 +1,7 @@
 # 推一个 v<版本> 的标签，就发到 npm（可信发布，带出处证明）。不用任何 secret。
 # npm 那边的可信发布者填：本仓库、release.yml、环境 npm。
-# 标签里的版本要和 package.json 一样，标签指的提交要在 main 上。
+# 标签里的版本要和 package.json 一样，标签指的提交要在 main 上，CHANGELOG.md 里要写了这一版。
+# 发成了，再用 CHANGELOG.md 那一节建 GitHub Release。
 name: release
 
 on:
@@ -40,6 +41,8 @@ jobs:
           have="$(node -p "require('./package.json').version")"
           [ "$TAG" = "v$have" ] || { echo "标签 $TAG 和 package.json 的 $have 不一样"; exit 1; }
           git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "标签指的提交不在 main 上"; exit 1; }
+          # 更新日志没写就先不发：npm 上的版本删不掉，发完再补容易忘
+          node tools/release-notes.mjs --check "$TAG"
 
       # 这个 job 拿得到发包用的 OIDC 令牌：只装锁文件里两个自家的零依赖包，不跑安装脚本
       - name: 装依赖
@@ -60,3 +63,30 @@ jobs:
 
       - name: 发包（可信发布，带出处证明）
         run: npm publish --provenance --access public
+
+  # 单开一个 job：写仓库的权限不和上面发包用的 OIDC 令牌放在一起。
+  # 重跑也没事：已经有正文的不动，正文是空的补上。
+  github-release:
+    needs: publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # 找上一版的标签
+          persist-credentials: false
+      - name: 用 CHANGELOG 里这一版的一节建 Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          node tools/release-notes.mjs "$TAG" > "$RUNNER_TEMP/notes.md"
+          if body="$(gh release view "$TAG" --json body --jq .body 2>/dev/null)"; then
+            if [ -n "$body" ]; then echo "$TAG 已经有 Release 和正文，不动"; exit 0; fi
+            gh release edit "$TAG" --notes-file "$RUNNER_TEMP/notes.md"
+          else
+            gh release create "$TAG" --verify-tag --latest --title "fish-live ${TAG#v}" --notes-file "$RUNNER_TEMP/notes.md"
+          fi
