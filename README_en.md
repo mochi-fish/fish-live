@@ -202,6 +202,7 @@ Set `session`, `port` and `call: {}`, [install the transcriber](docs/call.md#装
 ## 🤝 Contributing & Security
 
 - Run the tests with `npm ci --ignore-scripts && npm test`. They only talk to fake services on your own machine and use made-up chat and names. More in [Development and releases (ZH)](docs/development.md).
+- Run the benchmark with `npm run bench` (a minute or two): how much time the plugin adds between a chat message and her voice, what gets lost in a flood, whether sentences are split in the right place. Each item is explained in [bench/README.md (ZH)](bench/README.md).
 - Report security problems privately through GitHub's **Report a vulnerability**, as described in **[SECURITY.md](SECURITY.md)**. Please don't open a public issue.
 - `$DSH_HOME/fish-live/` holds raw chat, recordings and keys in plain text, and `$DSH_HOME/fish-call/` holds what was said in calls. Only your own user can read them, so don't pass them on. The full list is under [Files (ZH)](docs/config.md#文件).
 
