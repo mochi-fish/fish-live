@@ -228,7 +228,7 @@ export function createServices(list, directory, { every = EVERY, now = Date.now,
     return it
   }
   function start(it) {
-    if (it.up || it.want) return
+    if (it.up || it.want && now() >= it.nextAt) return // 等着重试的，点一下就马上再试
     it.want = true
     it.tries = it.nextAt = it.lookAt = 0
     it.error = undefined

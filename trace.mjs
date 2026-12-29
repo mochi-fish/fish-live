@@ -4,7 +4,8 @@
 // 接在主人已有的会话里播时，那条会话里还有主人的私聊。所以只记我们递话引起的那几轮：
 // 一轮里只要混进了别处来的话，从那一刻起就不记了。
 
-const OURS = /^(?:fish-live-|sys-(?:proactive|im)-live-)/ // session.mjs 和 attach.mjs 递话时用的编号
+// session.mjs 和 attach.mjs 递直播的话时用的编号。think 去问她的那种（-h1）不算：打电话也用它，私话不能进场记
+const OURS = /^(?:fish-live-|sys-(?:proactive|im)-live-\d+-\d)/
 const MAX = 4000
 const cut = text => text.length > MAX ? { text: text.slice(0, MAX), cut: text.length } : { text }
 const textOf = content => typeof content === 'string' ? content : (Array.isArray(content) ? content : []).filter(b => b?.type === 'text').map(b => b.text).join('')

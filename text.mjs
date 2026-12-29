@@ -38,10 +38,10 @@ const ORDER_OPEN = /[[【](?:\s*(?:游(?:戏\s*(?:[:：][^\]】\n]{0,200})?)?)?)
 const TAIL = /[。！？!?…”’」』）)\s]/
 
 /**
- * 边生成边切句，emit(句子, [标记])。凑够 min 个字才切，太碎的话声音会一顿一顿；
+ * 边生成边切句，emit(句子, [标记])。凑够 min 个字才切，太碎的话声音会一顿一顿；第一句只要 first 个，早点出声；
  * 整轮最多 max 个字，到了就停在上一个完整的句子，end() 返回后面没切出来的。order(内容) 收她写给游戏那面的话，说满了字数也照收。
  */
-export function splitter({ min, max }, emit, order = () => {}) {
+export function splitter({ min, max, first = min }, emit, order = () => {}) {
   let raw = '' // 还没摘干净的
   let buffer = ''
   let used = 0
@@ -81,7 +81,7 @@ export function splitter({ min, max }, emit, order = () => {}) {
         while (j < buffer.length && TAIL.test(buffer[j])) j++
         // 句号后面可能还跟着引号，等下一个字来了再切
         if (j === buffer.length) return
-        if ([...buffer.slice(0, j).trim()].length < min) { i = j - 1; continue }
+        if ([...buffer.slice(0, j).trim()].length < (used ? min : first)) { i = j - 1; continue }
         put(buffer.slice(0, j))
         buffer = buffer.slice(j)
         i = -1
