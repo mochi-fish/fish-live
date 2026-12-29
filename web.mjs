@@ -98,6 +98,18 @@ export function relayHandler(show) {
   }
 }
 
+/** 配置没写对，起不来：只剩面板这一条路，谁来都是同一句「哪里不对」。一样只给主人看 */
+export const brokenHandler = why => async (req, res, peer) => {
+  if (peer?.signal?.aborted !== false || peer.principal?.kind !== 'owner') return json(res, 403, { error: '仅 DSH 主人可用。' })
+  if (!/\/panel\/?(?:\?|$)/.test(req.url)) return json(res, 500, { error: why })
+  // 用浏览器打开控制台的，看到的是一句话，不是一段 JSON
+  res.writeHead(500, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' })
+  res.end(why)
+}
+
+/** 这几样是去打开自己那个端口上的网页，端口没开成就别去：同一个端口上可能是另一份 DSH 的 */
+const ON_PORT = new Set(['browse'])
+
 /** /fish-live/panel：只有登录了的主人能用。只读的几样用 GET，参数写在网址里。 */
 export function panelHandler(show, services, port) {
   const state = () => ({ ...show.state(), services: services?.state() })
@@ -176,6 +188,7 @@ export function panelHandler(show, services, port) {
     if (origin && !['http://' + host, 'https://' + host].includes(origin)) return json(res, 403, { error: '只接受同源请求。' })
     const body = await readJson(req, res)
     if (!body) return
+    if (ON_PORT.has(action) && show.portError) return json(res, 400, { error: show.portError })
     try { json(res, 200, await actions[action](body)) } catch (err) { json(res, 400, { error: err.message }) }
   }
 }
@@ -200,7 +213,12 @@ export function serve(show, port, warn, services) {
     } else return json(res, 404, { error: '没有这个页面。' })
     done.catch(() => { if (!res.headersSent) json(res, 500, { error: '出错了。' }); else res.destroy() })
   })
-  server.on('error', err => warn(`fish-live：${port} 端口开不了：${err.code}`))
-  server.listen(port, '127.0.0.1')
+  // 端口开不了不耽误别的，控制台里看得到为什么
+  const failed = why => { show.portFailed?.(why); warn('fish-live：' + why) }
+  server.on('error', err => failed(err.code === 'EADDRINUSE'
+    ? `${port} 端口被别的程序占着，可能是另一份 DSH。把配置里的 port 换一个数，重启 DSH，OBS 和弹幕姬里的网址也跟着改。`
+    : `${port} 端口开不了：${err.code}。把配置里的 port 换一个数，重启 DSH。`))
+  if (/^\d{1,5}$/.test(port) && port > 0 && port < 65536) server.listen(Number(port), '127.0.0.1')
+  else failed(`配置里的 port 没写对：${JSON.stringify(port)}。要写 1 到 65535 之间的一个数，改完重启 DSH。`)
   return () => { server.closeAllConnections(); server.close() }
 }
