@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { createCarry } from '../home.mjs'
 import { keyOf } from '../http.mjs'
 import { openSession } from '../session.mjs'
-import { clean, given, splitter, squash } from '../text.mjs'
+import { clean, frank, given, splitter, squash } from '../text.mjs'
 import { createVoice, reachable } from '../voice.mjs'
 import { createEars } from './ears.mjs'
 import { decide, echoes, heardOf, PACE, sizeOf, waitFor } from './talk.mjs'
@@ -76,7 +76,7 @@ export function createCall(ctx, config, directory, { desk, look = { cues: [] }, 
         .then(save).finally(() => { writing = undefined }))
       return read().text
     } catch (err) {
-      if (!old) throw new Error('她没接：' + err.message, { cause: err })
+      if (!old) throw new Error('她没接：' + frank(err), { cause: err })
       record(mine, { type: 'note', text: '通话单没写成，用了上次的：' + err.message })
       return `${old.text}\n（这张是${stamp(old.at)}写的，后来的事上面没有。）`
     }
@@ -482,8 +482,10 @@ export function createCall(ctx, config, directory, { desk, look = { cues: [] }, 
   /** 把攒着的通话记录一份一份交回平时那条会话。交不成的过一会儿再交 */
   async function handBack() {
     clearTimeout(later)
-    for (const item of carry.list) {
+    for (const { id } of carry.list) {
       if (quitting) return
+      const item = carry.list.find(x => x.id === id)
+      if (!item) continue // 等上一份的时候，这份已经在别处交成了
       // 平时那条会话可能就在台上：下了播再交
       if (busy()) return again(60_000)
       if (waiting.has(item.id) || item.id === call?.id) continue
@@ -518,7 +520,7 @@ export function createCall(ctx, config, directory, { desk, look = { cues: [] }, 
         done()
       } catch (err) {
         if (!err.expired) waiting.delete(item.id)
-        stuck = LEFT + err.message
+        stuck = LEFT + frank(err)
         return again(300_000)
       }
     }

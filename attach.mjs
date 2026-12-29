@@ -28,10 +28,10 @@ const CROWD = /^sys-im-live-/
 const GAMED = /^sys-im-live-\d+-0/
 // 按「执行请求」递的，号里带着这一轮要不要限：h 是里面有观众的话的，g 是游戏里来的，q 是都没有、只等她答的
 const OURS = /^sys-proactive-live-\d+-([hgq])\d+$/
-/** 号上写着的限 */
+/** 号上写着的：home 是另一条会话里来问的，不能在这一轮里出声、动直播；别的是要怎么限工具 */
 function tagsOf(rpc) {
   const kind = OURS.exec(rpc)?.[1]
-  return { guest: CROWD.test(rpc), game: kind === 'g' || GAMED.test(rpc), limited: kind === 'h' }
+  return { guest: CROWD.test(rpc), game: kind === 'g' || GAMED.test(rpc), home: kind === 'h' || kind === 'q', limited: kind === 'h' }
 }
 // 没答成，主人点「重试」，或者 DSH 自己接着跑：新的一轮里没有话，是谁引起的照上一轮算
 const AGAIN = new Set(['retry', 'session-auto-resume'])
@@ -142,9 +142,9 @@ export function attach(ctx, { sessionId, cues, on, recall = [], idle = () => tru
   const asked = new Map() // requestId → { turn: 我们发的号, game, home: think 递的那几段 }
   const dropped = new Set() // 排着队就不要了的
   const guests = new Set() // 桥说明了是群友、来客的那几条，记它们的 rpcId
-  let round // 正在跑的那一轮：{ key, turn, guest, others, foreign, game, calls, attempt, spoke }
+  let round // 正在跑的那一轮：{ key, turn, guest, others, foreign, game, calls, attempt, spoke, before: 上一轮的限 }
   const strays = new Map() // 别的会话里正在跑的、以前递的话引起的那几轮，只为守门：会话 id → 样子同上
-  let limits = {} // 每条会话最近一轮的限：会话 id → { guest, game, foreign, limited }，都没有的不记
+  let limits = {} // 每条会话最近一轮的限：会话 id → { guest, game, foreign, home, limited }，都没有的不记
   if (file) try { limits = { ...JSON.parse(readFileSync(file, 'utf8')) } } catch { /* 没有，或者写坏了 */ }
   const running = new Set() // 正在答的会话，不管是不是这条
   let seq = 0
@@ -234,7 +234,7 @@ export function attach(ctx, { sessionId, cues, on, recall = [], idle = () => tru
    * 递进去了、却再也不会轮到的，不再等：排着的时候被主人删了，或者那条会话收起来了（宿主拿走它，一轮没跑就完）。
    * 不清掉的话就一直算「还有话没答完」，她换了会话也不跟过去，直播开不了。没在答的时候才看：答着的刚从队里拿走，还没到她眼前。
    */
-  function tidy(why = 'lost') {
+  function tidy(reason = { kind: 'lost' }) {
     if (closed || round || !asked.size) return
     const { nextTurn, nextStep } = agentNow()?.inbox ?? {}
     if (!Array.isArray(nextTurn) || !Array.isArray(nextStep)) return
@@ -243,8 +243,8 @@ export function attach(ctx, { sessionId, cues, on, recall = [], idle = () => tru
       if (!sent || queued.has(rpc)) continue
       asked.delete(rpc)
       dropped.delete(turn)
-      if (home) home.done(why)
-      else on.end(turn, why)
+      if (home) home.done(reason)
+      else on.end(turn, whyOf(reason))
     }
   }
   // 她闲着的时候删掉排着的，没有别的动静会来叫，所以自己隔一会儿看一眼
@@ -308,22 +308,24 @@ export function attach(ctx, { sessionId, cues, on, recall = [], idle = () => tru
     if (event.type === 'turn/end') {
       running.delete(sid)
       const { reason } = event.data ?? {}
-      if (sid === id && reason?.kind === 'error') tidy(whyOf(reason)) // 还没到她眼前，这一轮就出错了
-      // 主人点了停：排着的都停在那儿，下一句递进去才接着跑。导演别等它，不然整场不出声
-      if (sid === id && reason?.kind === 'aborted') for (const { turn, home, sent } of asked.values()) if (sent && !home) on.end(turn, 'aborted')
+      if (sid === id && (reason?.kind === 'error' || reason?.kind === 'aborted')) {
+        if (reason.kind === 'error') tidy(reason) // 还没到她眼前，这一轮就出错了
+        // 出了错、主人点了停：排着的都停在那儿，下一句递进去才接着跑。导演别等它，不然整场不出声
+        for (const { turn, home, sent } of asked.values()) if (sent && !home) on.end(turn, whyOf(reason))
+      }
       move()
     }
   })
   /** 加上这几样限，只加不减 */
-  function limit(r, { guest, game, foreign, limited } = {}) {
+  function limit(r, { guest, game, foreign, home, limited } = {}) {
     if (guest) r.guest = true
     if (game) r.game = true
     if (foreign) r.others = r.foreign = true
-    if (limited) r.home = { limited: true, done: r.home?.done ?? [] }
+    if (home || limited) r.home = { limited: limited || r.home?.limited, done: r.home?.done ?? [] }
   }
   /** 记下这一轮的限，下一轮是「重试」就照着来。平时每轮都一样，有变化才写盘 */
   function remember(sid, { guest, game, foreign, home }) {
-    const next = JSON.stringify({ ...guest && { guest: true }, ...game && { game: true }, ...foreign && { foreign: true }, ...home?.limited && { limited: true } })
+    const next = JSON.stringify({ ...guest && { guest: true }, ...game && { game: true }, ...foreign && { foreign: true }, ...home && { home: true }, ...home?.limited && { limited: true } })
     if (next === JSON.stringify(limits[sid] ?? {})) return
     if (next === '{}') delete limits[sid]
     else limits[sid] = JSON.parse(next)
@@ -331,22 +333,22 @@ export function attach(ctx, { sessionId, cues, on, recall = [], idle = () => tru
   }
   /** 别的会话：重启以后她换了会话，以前递的那几句可能还排在旧的那条里，主人回去让它接着跑，照样得限 */
   function stray(sid, event) {
-    if (event.type === 'turn/start' || event.type === 'turn/end') strays.delete(sid)
-    else if (event.type === 'user/message') {
+    if (event.type === 'turn/start') strays.set(sid, { before: limits[sid] })
+    else if (event.type === 'turn/end') strays.delete(sid)
+    else if (event.type === 'user/message' && strays.has(sid)) {
       const { rpcId: rpc, kind } = event.data?.source ?? {}
-      const now = strays.get(sid) ?? {}
-      if (AGAIN.has(kind)) limit(now, limits[sid])
+      const now = strays.get(sid)
+      if (AGAIN.has(kind)) limit(now, now.before)
       limit(now, tagsOf(rpc))
-      if (Object.keys(now).length) strays.set(sid, now)
-      if (rpc) remember(sid, now)
+      remember(sid, now)
     }
   }
   function hear(event) {
-    if (event.type === 'turn/start') round = { key: 'r' + ++seq, turn: undefined, calls: new Map() }
+    if (event.type === 'turn/start') round = { key: 'r' + ++seq, turn: undefined, calls: new Map(), before: limits[id] }
     else if (event.type === 'step/start' && round) Object.assign(round, { attempt: undefined, spoke: false, repeat: false })
     else if (event.type === 'user/message' && round) {
       const { rpcId: rpc, kind } = event.data?.source ?? {}
-      if (AGAIN.has(kind)) limit(round, limits[id])
+      if (AGAIN.has(kind)) limit(round, round.before)
       // 群里、来客的话引起的那一轮，不替他们往直播间里说
       const theirs = OTHERS.test(rpc) || guests.has(rpc)
       if (theirs) round.others = true
@@ -354,7 +356,7 @@ export function attach(ctx, { sessionId, cues, on, recall = [], idle = () => tru
         // 直播递的弹幕也算 others；不是直播递的才是群里、来客那边来的
         round.foreign ||= theirs
         limit(round, tagsOf(rpc))
-        if (rpc) remember(id, round)
+        remember(id, round)
         return
       }
       const { turn, game, home } = asked.get(rpc)
@@ -376,10 +378,10 @@ export function attach(ctx, { sessionId, cues, on, recall = [], idle = () => tru
       if (text) round.wrote = text
     } else if (event.type === 'turn/end' && round) {
       const { turn, home, wrote } = round
-      const why = whyOf(event.data.reason)
+      const reason = event.data?.reason
       round = undefined
-      for (const done of home?.done ?? []) done(why, wrote)
-      if (turn !== undefined) on.end(turn, why)
+      for (const done of home?.done ?? []) done(reason, wrote)
+      if (turn !== undefined) on.end(turn, whyOf(reason))
     }
   }
   ctx.on('agent/assistant-stream', ({ agent, frame }) => {
@@ -458,6 +460,7 @@ export function attach(ctx, { sessionId, cues, on, recall = [], idle = () => tru
     /**
      * 另开会话播时：递一段给她，不念，等她答完，返回她写的正文。她在忙别的就排着等。
      * limited：里面可能有观众的话，那一轮只能翻记忆、记事情。
+     * 没答完时抛的错，message 能递给她看，detail 带着报错的原文，只给主人看。
      * late(答成没有, 她写的)：等过头（抛的错带 expired）以后她才答完时叫一次。递进去的话收不回来，还排着。
      */
     async think(text, { limited = false, ms = 180_000, late } = {}) {
@@ -468,10 +471,11 @@ export function attach(ctx, { sessionId, cues, on, recall = [], idle = () => tru
         return await new Promise((resolve, reject) => {
           timer = setTimeout(() => { expired = true; reject(Object.assign(new Error('等太久了，她可能在忙别的。'), { expired })) }, ms)
           const done = (reason, wrote) => {
-            const ok = reason === 'completed' && Boolean(wrote)
+            const ok = reason?.kind === 'completed' && Boolean(wrote)
             if (expired) late?.(ok, wrote)
             else if (ok) resolve(wrote)
-            else reject(new Error(reason === 'lost' ? LOST : '没答完：' + reason))
+            else if (reason?.kind === 'lost') reject(new Error(LOST))
+            else reject(Object.assign(new Error('没答完：' + (reason?.kind ?? 'unknown')), { detail: '没答完：' + whyOf(reason) }))
           }
           follow((limited ? 'h' : 'q') + ++thoughts, text, { home: { limited, done } }).catch(reject)
         })

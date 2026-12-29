@@ -13,7 +13,7 @@ import { stopStream } from './obs.mjs'
 import { createRundown, NEXT } from './rundown.mjs'
 import { openSession } from './session.mjs'
 import { createSilencer } from './silence.mjs'
-import { blocker, clean, given, MUTED, splitter } from './text.mjs'
+import { blocker, clean, frank, given, MUTED, splitter } from './text.mjs'
 import { createTrace } from './trace.mjs'
 import { createVoice, reachable } from './voice.mjs'
 
@@ -419,7 +419,7 @@ export function createShow(ctx, config, directory, { open = openSession, openGam
         sheetError = undefined
         return text
       } catch (err) {
-        sheetError = '开播单没写成：' + err.message
+        sheetError = '开播单没写成：' + frank(err)
         throw new Error(sheetError)
       } finally { drafting = undefined }
     })()
@@ -473,10 +473,11 @@ export function createShow(ctx, config, directory, { open = openSession, openGam
               if (!ok) return
               noteAfter(item.id, { type: 'carried', text: wrote })
               carry.drop(item.id)
+              settled()
             },
           }).catch(err => {
             if (!err.expired) waiting.delete(item.id)
-            noteAfter(item.id, { type: 'stuck', text: err.message })
+            noteAfter(item.id, { type: 'stuck', text: frank(err) })
             throw err
           })
           noteAfter(item.id, { type: 'carried', text: reply })
@@ -484,14 +485,13 @@ export function createShow(ctx, config, directory, { open = openSession, openGam
         }
         carry.drop(item.id)
       }
+      settled()
     })
   }
-
-  /** 下播以后交场记，没交成的写在控制台上 */
-  const handOver = () => handBack().then(
-    () => { if (!carry.list.length && error?.startsWith(UNSENT)) error = undefined },
-    err => { if (phase === 'off') error = UNSENT + err.message },
-  )
+  /** 场记都交了，控制台上那句「还没交回」收回去 */
+  function settled() { if (!carry.list.length && error?.startsWith(UNSENT)) error = undefined }
+  /** 没在播的时候自己补交，没交成的写在控制台上 */
+  const handOver = () => handBack().catch(err => { if (phase === 'off') error = UNSENT + frank(err) })
 
   /** apart：另开会话播，不写按配置。sheet：她写好、主人看过的开播单，空着就现写 */
   async function start({ handoff, confirm, title, rundown: planned = true, apart, sheet }) {
@@ -627,7 +627,7 @@ export function createShow(ctx, config, directory, { open = openSession, openGam
     const tidied = Promise.all([game.stop(), kept ? undefined : closing?.close(), archive.end()]).then(() => trace.clear())
     if (kept) {
       const mine = recapping = tidied.then(() => recap(closing, show))
-        .catch(err => { if (phase === 'off') error = UNSENT + err.message })
+        .catch(err => { if (phase === 'off') error = UNSENT + frank(err) })
         .finally(() => { if (recapping === mine) recapping = undefined })
     }
     await tidied

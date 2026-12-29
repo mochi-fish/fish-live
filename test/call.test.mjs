@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -746,6 +746,30 @@ test('记录递过去等过头，后来又被删了：过一会儿再交一份�
   await turns()
   t.mock.timers.reset()
   assert.deepEqual([sent(), w.heard('state').at(-1).error, w.heard('state').at(-1).handing], [2, undefined, false])
+})
+
+test('两通的记录前后脚交：等着的那份在别处交成了，不再交一遍', async t => {
+  const dir = temp(t)
+  mkdirSync(join(dir, 'calls'))
+  const at = Date.now()
+  const left = ['甲事', '乙事'].map((text, i) => ({ id: 'c' + i, at, minutes: 3, text }))
+  writeFileSync(join(dir, 'carry.json'), JSON.stringify(left))
+  for (const { id } of left) writeFileSync(join(dir, 'calls', id + '.jsonl'), JSON.stringify({ at: new Date(at).toISOString(), type: 'heard', n: 1, text: '在吗' }) + '\n')
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const turns = async () => { for (let i = 0; i < 50; i++) await new Promise(setImmediate) }
+  const given = [] // 一份一份递过去的：[哪通, 怎么答]
+  const w = build(t, { dir, answer: (text, opts) => new Promise(r => given.push([/甲事/.test(text) ? '甲' : '乙', r, opts])) })
+  t.mock.timers.tick(60_000); await turns()
+  given[0][1](Object.assign(new Error('等太久了，她可能在忙别的。'), { expired: true })); await turns()
+  t.mock.timers.tick(300_000); await turns() // 甲还排在她那边，先交乙
+  given[0][2].late(false)
+  t.mock.timers.tick(300_000); await turns() // 乙还等着，甲又交一次
+  assert.deepEqual(given.map(x => x[0]), ['甲', '乙', '甲'])
+  given[1][1]('记下了。'); await turns()
+  given[2][1]('记下了。'); await turns()
+  t.mock.timers.tick(300_000); await turns()
+  t.mock.timers.reset()
+  assert.deepEqual([given.length, readFileSync(join(dir, 'carry.json'), 'utf8'), w.call.state('a').error], [3, '[]', undefined])
 })
 
 test('pace 里只写了键没写值：当没写；定时器里出了错只挂这一通，不往外抛', async t => {

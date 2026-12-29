@@ -419,6 +419,18 @@ test('DSH 崩了再开，上次递的还排着：照当时的限，不会放开'
   const allowed = (ids, name) => { h.turn('s', ...ids); const ok = h.allow('s', name); h.end('s'); return ok }
   assert.deepEqual([[recap], [recap, sheet], [sheet, recap], [game], [sheet], [cue]].map(ids => allowed(ids, 'bash')), [false, false, false, false, true, true])
   assert.ok(allowed([recap], 'her_recall') && allowed([recap], 'im_send'))
+  // 另一条会话里来问的，答案不能在台上念出来，也不能在那一轮里派活、下播
+  for (const id of [recap, sheet]) {
+    h.turn('s', id)
+    assert.match(await h.use('s', SAY, { text: '主人在电话里说的事' }), /没念出去.*另一条会话/)
+    assert.match(await h.use('s', DO, { goal: '砍树' }), /没去做.*另一条会话/)
+    assert.match(await h.use('s', END, { reason: '到点了' }), /没下播.*另一条会话/)
+    h.end('s')
+    // 没答成，主人点了重试，也一样
+    h.event('s', 'turn/start'); h.event('s', 'user/message', { source: { kind: 'retry', rpcId: 'desk-r' } }); h.event('s', 'step/start')
+    assert.match(await h.use('s', SAY, { text: '主人在电话里说的事' }), /没念出去.*另一条会话/)
+    h.end('s')
+  }
 })
 
 test('DSH 重开以后她住进新会话，旧的那条里排着的又跑起来：照样限；弹幕捎着游戏的按严的；点「重试」也认得', async t => {
@@ -457,6 +469,18 @@ test('DSH 重开以后她住进新会话，旧的那条里排着的又跑起来�
   last.turn('a', 'desk-2'); last.end('a')
   const owner = open().h
   again(owner, 'a'); assert.ok(owner.allow('a', 'bash')) // 上一轮是主人的，重试不限
+  owner.end('a')
+  // 主人用 /plan 起的那种没有编号，也算新的一轮，不受再上一轮连累；重试前面先来一条没编号的上下文，照样认得
+  for (const id of ['a', 'b']) {
+    owner.turn(id, both); strict(owner, id, '弹幕')
+    owner.turn(id, undefined); assert.ok(owner.allow(id, 'bash')); owner.end(id)
+    again(owner, id); assert.ok(owner.allow(id, 'bash'), '主人那轮重试 ' + id); owner.end(id)
+    owner.turn(id, both); strict(owner, id, '弹幕')
+    owner.event(id, 'turn/start')
+    owner.event(id, 'user/message', { source: { kind: 'time-context' } })
+    owner.event(id, 'user/message', { source: { kind: 'retry', rpcId: 'desk-r' } })
+    strict(owner, id, '重试')
+  }
   writeFileSync(file, '{')
   assert.doesNotThrow(open)
 })
@@ -482,14 +506,19 @@ test('播着时递的那句丢了、一开头就出错：告诉导演接着走�
   h.turn('s', queue[0].source.rpcId); queue.shift(); h.end('s')
   assert.deepEqual(ended.splice(1), [[5, 'completed']])
   // 会话选的模型没了：话还没到她眼前，这一轮就完了
-  const reason = { kind: 'error', error: { message: '没有 mock 这个模型：http://10.1.2.3:8000/v1 回了 404' } }
+  const reason = { kind: 'error', error: { message: '没有 mock 这个模型：http://203.0.113.5:8000/v1 回了 404' } }
   await a.say(2, '【导播】冷场了')
   const asked = a.think('写张单子')
   asked.catch(() => {})
   await until(() => queue.length === 2, '递进去')
   h.event('s', 'turn/start'); queue.length = 0; h.event('s', 'turn/end', { reason })
   assert.deepEqual(ended[1], [2, '没有 mock 这个模型：某个地址 回了 404'])
-  await assert.rejects(asked, /^Error: 没答完：没有 mock 这个模型/)
+  // 原文只给主人看：递给她的那句里没有，她在播，会念出去
+  await assert.rejects(asked, err => err.message === '没答完：error' && /没有 mock 这个模型/.test(err.detail))
+  // 主人那一轮出了错，排在后面的也停住了
+  await a.say(3, '【导播】聊聊天气')
+  h.turn('s', 'desk'); h.event('s', 'turn/end', { reason })
+  assert.deepEqual([ended.length, ended[2][0], queue.length], [3, 3, 1])
 })
 
 test('递进去了却再也轮不到的（排着时被删了、会话收起来了）：马上说，不再占着，换会话照样跟过去', async t => {

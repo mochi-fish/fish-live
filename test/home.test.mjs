@@ -84,7 +84,7 @@ function host(answer) {
         h.during?.(text)
         const wrote = answer(text)
         if (wrote) emit('assistant/message', { message: { content: [{ type: 'text', text: wrote }] } })
-        emit('turn/end', { reason: { kind: wrote ? 'completed' : 'error' } })
+        emit('turn/end', { reason: wrote ? { kind: 'completed' } : { kind: 'error', error: { message: h.wrong } } })
       }
       // hold 挑中的先压着，release 才答
       if (h.hold?.(text)) h.release = answerNow
@@ -407,9 +407,11 @@ test('场记递了没等到答：不再递第二份，晚到的答案也算收�
   await until(() => recaps().length === 1 && !show.state().recapping, '等过头了')
   await show.draft('')
   assert.equal(recaps().length, 1) // 那一份还排着，没再递
+  assert.match(show.state().error, /场记还没交回/)
   assert.equal(JSON.parse(readFileSync(file, 'utf8')).length, 1)
   h.release()
   await until(() => readFileSync(file, 'utf8') === '[]', '晚到的答案也算')
+  assert.equal(show.state().error, undefined) // 交成了，那句就收回去
   assert.equal((await show.archive.list())[0].recap, 'back')
 
   await show.start({ handoff: '聊颜色' })
@@ -424,6 +426,22 @@ test('场记递了没等到答：不再递第二份，晚到的答案也算收�
   assert.match(recaps()[2], /可能交过一次/)
   assert.doesNotMatch(recaps()[1], /可能交过一次/)
   assert.equal(readFileSync(file, 'utf8'), '[]')
+})
+
+test('接口报错的原文只写在控制台上，不递给台上的她', async t => {
+  const h = host(text => /来问你|动了几处/.test(text) ? undefined : answers(text))
+  h.wrong = 'gpu-box 说钥匙不对：sk-假的'
+  const s = stage()
+  const other = build(t, h, stage())
+  await assert.rejects(other.draft('聊颜色', '改过的'), /开播单没写成：没答完：gpu-box 说钥匙不对/)
+  assert.match(other.state().sheet.error, /gpu-box/)
+  const show = build(t, h, s)
+  await show.start({ handoff: '聊颜色' })
+  await until(() => show.state().recent.some(r => r.type === 'say'), '出声')
+  await s.use(ASK, { say: '', question: '甲喜欢什么颜色' })
+  await until(() => s.said.some(x => /没问到/.test(x)), '没问到')
+  assert.match(s.said.find(x => /没问到/.test(x)), /没问到（没答完：error）/)
+  assert.doesNotMatch(s.said.join(), /gpu-box|sk-/)
 })
 
 test('有工具的直播会话：说过话再叫工具就收，断了重来不重念，写场记不念', async () => {
