@@ -19,7 +19,8 @@ export function stopStream({ file = settingsFile(), timeoutMs = 5000 } = {}) {
   let set
   try { set = JSON.parse(readFileSync(file, 'utf8').replace(/^\uFEFF/, '')) } catch { return Promise.reject(new Error('读不到 OBS 的 WebSocket 设置。' + HOW)) }
   return new Promise((done, no) => {
-    const ws = new WebSocket(`ws://127.0.0.1:${set.server_port ?? 4455}`)
+    const port = set.server_port ?? 4455
+    const ws = new WebSocket(`ws://127.0.0.1:${port}`)
     const finish = why => {
       clearTimeout(timer)
       ws.onclose = ws.onerror = null
@@ -27,7 +28,7 @@ export function stopStream({ file = settingsFile(), timeoutMs = 5000 } = {}) {
       why ? no(new Error(why)) : done()
     }
     const timer = setTimeout(() => finish('OBS 没答话。'), timeoutMs)
-    ws.onerror = () => finish('连不上 OBS。OBS 开着的话，' + HOW)
+    ws.onerror = () => finish(`连不上 OBS（${port} 端口）。OBS 开着的话，` + HOW)
     ws.onclose = ({ code }) => finish(code === 4009 ? 'OBS 不认 WebSocket 密码。重开一次 OBS 再试。' : 'OBS 断开了连接。')
     ws.onmessage = ({ data }) => {
       const { op, d } = JSON.parse(data)

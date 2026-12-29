@@ -1,4 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
+import { realpathSync } from 'node:fs'
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { failText } from './text.mjs'
 
 // 直播用的会话。它和主会话是分开的，而且只许带三样东西进模型：
@@ -13,6 +15,8 @@ const textOf = content => typeof content === 'string' ? content
 const DENIED = '直播里不能用这个工具。'
 
 export class LeakError extends Error {}
+
+const inUse = new Set() // 这会儿正用着的那几条会话：说话的、玩游戏的
 
 /** 核对一次请求。不合格就抛 LeakError；信息里只写是哪一类，不带正文。 */
 export function checkRequest(options, { system, sent, allowed = new Set() }) {
@@ -58,6 +62,7 @@ export async function openSession(ctx, { dir, title, system, on, tools: given = 
   if (!sc?.create || !reg?.create) throw new Error('这个 DSH 没有建会话的服务。')
 
   const id = randomUUID()
+  inUse.add(id) // 要赶在建会话之前：sealOld 见到不认识的就封掉
   const sent = new Set()
   const offs = []
   const mine = agent => String(agent?.session?.id ?? '') === id
@@ -164,6 +169,7 @@ export async function openSession(ctx, { dir, title, system, on, tools: given = 
     closed = true
     current = undefined
     await stop()
+    inUse.delete(id) // 上面那些一撤，它就归 sealOld 管
     for (const off of offs.reverse()) off()
   }
 
@@ -219,4 +225,37 @@ export async function openSession(ctx, { dir, title, system, on, tools: given = 
     },
     close,
   }
+}
+
+const OLD = '这是播完了的直播会话，里面有观众的原话，工具都停用了。要做事请换一条会话。'
+const fold = path => process.platform === 'win32' || process.platform === 'darwin' ? path.toLowerCase() : path
+/** DSH 记的是真实路径，家目录是链接时和我们拼的不一样。文件夹没了就看它上一层 */
+function realOf(dir) {
+  try { return realpathSync(dir) } catch { /* 还没建，或者删了 */ }
+  try { return join(realpathSync(dirname(dir)), basename(dir)) } catch { return dir }
+}
+const within = (dir, path) => {
+  const rel = relative(fold(dir), fold(path))
+  return rel !== '..' && !rel.startsWith('..' + sep) && !isAbsolute(rel)
+}
+
+/**
+ * 播完的会话还留在 DSH 的列表里，里面是观众的原话。上面那些封法跟着那一场撤掉了，重启以后点进去就是普通会话，工具全都有。
+ * 插件开着就一直看着：在 dirs 这几个文件夹里、这会儿又没在用的会话，一个工具也不给。
+ */
+export function sealOld(ctx, dirs) {
+  const old = agent => {
+    const cwd = agent?.session?.header?.cwd
+    if (typeof cwd !== 'string' || inUse.has(String(agent.session.id))) return false
+    return dirs.some(dir => within(resolve(dir), resolve(cwd)) || within(realOf(dir), resolve(cwd)))
+  }
+  const seal = agent => {
+    if (!old(agent)) return
+    const none = () => {}
+    // 换成空的总表，她连工具的名字都看不到。0.2 没有这个，靠下面那道门
+    try { agent.ctx.tools.setRoot?.({ register: () => none, include: () => none, get: () => undefined, getAll: () => [] }) } catch { /* 这一场自己封过，换不了第二次 */ }
+  }
+  ctx.tools?.guard(exec => old(exec.agent) ? OLD : undefined)
+  ctx.on('agent/created', ({ agent }) => seal(agent))
+  for (const agent of ctx.get('agents')?.list?.() ?? []) seal(agent) // 比插件先起来的
 }

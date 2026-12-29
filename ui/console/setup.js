@@ -52,7 +52,7 @@ export function danmakuPage(app) {
   const unscan = h('button', { type: 'button', onclick: () => app.act('silencer-cancel') }, '不扫了')
   const logout = h('button', { type: 'button', onclick: () => app.act('silencer-forget') }, '删掉登录信息')
   const el = page('弹幕来源', '两条路选一条。都开着也不会重复。',
-    box('用弹幕姬转', relay, h('p.hint', {}, '在弹幕姬的「大肥鱼直播」插件上点「管理」，贴这个转发地址。别贴给别人。'), url.el),
+    box('用弹幕姬转', relay, h('p.hint', {}, '弹幕姬只有 Windows 版，mac、Linux 用下面的「直接连 B 站」。在弹幕姬的「大肥鱼直播」插件上点「管理」，贴这个转发地址。别贴给别人。'), url.el),
     box('直接连 B 站', h('p.hint', {}, '要自己在直播开放平台申请钥匙。钥匙只存在这台电脑上，存好以后这里也不再显示。只改一样的话，别的空着就行。'), bili, wrong, keys),
     box('真正的禁言', h('p.hint', {}, '登录主播号以后，她屏蔽谁，B 站直播间里也会把谁禁言到这场结束。登录信息能动整个账号，只存在这台电脑上，只发给 B 站。别在直播画面里露出二维码。'), who, code, h('div.row', {}, scan, unscan, logout)))
   return { el, update(s) {
@@ -83,7 +83,8 @@ const EXAMPLE = `services:
     name: OBS
     check: process:obs64.exe
     command: ['C:\\Program Files\\obs-studio\\bin\\64bit\\obs64.exe']
-    cwd: 'C:\\Program Files\\obs-studio\\bin\\64bit'`
+    cwd: 'C:\\Program Files\\obs-studio\\bin\\64bit'
+# Linux 上写 check: process:obs 和 command: [obs]，不写 cwd`
 const SERVICE = { up: '开着', slow: '没答话，可能在忙', starting: '正在开…', retry: '没开成，过会儿再试', down: '没开', checking: '正在看…' }
 export function servicesPage(app) {
   const list = h('div.services')

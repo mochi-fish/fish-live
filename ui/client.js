@@ -27,7 +27,8 @@ window.__ModuleLoader__.load({
         const timer = setInterval(refresh, 2000)
         return () => clearInterval(timer)
       }, [])
-      const act = (action, body = {}) => () => call(action, body).then(() => { setError(''); return refresh() }, err => setError(err.message))
+      // 只有桌面版要请本机的浏览器来开：它的窗口打不开这个网页。别处就在眼前这个浏览器里开，登录是现成的
+      const act = (action, body = {}) => action === 'browse' && !('dshDesktop' in globalThis) ? () => window.open('/fish-live/panel/', '_blank', 'noopener') : () => call(action, body).then(() => { setError(''); return refresh() }, err => setError(err.message))
       const button = (text, action, body, label) => h('button', {
         type: 'button', onClick: act(action, body), 'aria-label': label,
         style: { font: 'inherit', color: 'inherit', padding: '4px 12px', borderRadius: 6, border: '1px solid currentColor', background: 'transparent', cursor: 'pointer' },
@@ -35,6 +36,7 @@ window.__ModuleLoader__.load({
       const { items = [], error: wrong } = state?.services ?? {}
       return h('div', { style: { display: 'grid', gap: 12, fontSize: 14, lineHeight: 1.6 } },
         h('div', null, state ? PHASE[state.phase] : '正在读取…'),
+        state?.error && h('div', { role: 'alert' }, state.error),
         ...items.map(i => h('div', { key: i.id, style: { display: 'flex', gap: 8, alignItems: 'center' } },
           h('span', { style: { flex: 1 } }, `${i.name}：${STATUS[i.status] ?? `等「${i.needs}」先开`}${i.keep ? '（自动）' : ''}${i.error ? ' ' + i.error : ''}`),
           i.status === 'down' && button('打开', 'service-start', { id: i.id }, '打开' + i.name))),

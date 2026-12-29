@@ -39,7 +39,7 @@
 🌊 **[Paired sessionless companion architecture: `mochi-fish/fish-sessionless`](https://github.com/mochi-fish/fish-sessionless)** — How group chats and visitors are kept apart, and how tools are allowed according to who is speaking.
 
 > [!NOTE]
-> **Status: rehearsal edition, mainly for our own use.** It has been used on a real stream, but configuration, file formats and interfaces still change, with no version promises. The npm release may be older than `main`. See [Not done, not tried](#-not-done-not-tried) for what has and has not been tested. The detailed documents under `docs/` and the console itself are in Chinese.
+> **Where it works.** DSH `0.2.1-rc.4`, or from `0.2.2-rc.5` up to but not including `0.5`. Streaming from a separate session and playing games need `0.3` or later. **Tried**: a real broadcast, real chat, real games of Minecraft and RimWorld, with automatic checks on Linux and Windows. **Not tried**: macOS, and the items under [Not done, not tried](#-not-done-not-tried). Configuration and file formats may still change, so read the release notes before upgrading. The npm release may be older than `main`. The detailed documents under `docs/` and the console itself are in Chinese.
 
 <p align="center">
   <img src="docs/assets/architecture.svg" alt="How a chat message becomes speech in fish-live: chat sources, director, live session, voice queue and stage page (labels in Chinese)" width="100%">
@@ -97,19 +97,22 @@ How each one is isolated, which tools she has and how to set up the gate: **[Whi
 
 ## 🚀 Quick Start
 
-You need **Node.js 22 or later**, and DSH `0.2.1-rc.4`, or from `0.2.2-rc.5` up to but not including `0.5`.
+The plugin itself needs **Node.js 22 or later**. If you installed DSH from npm, its own requirement decides (currently 24.22.3 or later, or 26.13.1 or later). The desktop app brings its own runtime. DSH must be `0.2.1-rc.4`, or from `0.2.2-rc.5` up to but not including `0.5`.
 
 **1. Install.** With DSH stopped:
 
 ```bash
-dsh plugin --profile web add @mochi-fish/fish-live
+dsh plugin --profile <your-profile> add @mochi-fish/fish-live
 ```
 
-To install from a clone, use the path of the repository folder instead of the package name.
+The desktop app's profile is `desktop`: install from the plugin page in DSH, or with the command line that comes with the app. For a DSH installed from npm it is usually `web`. Use a profile that has the web interface, and put every plugin into the same one, because plugins in different profiles cannot see each other. To install from a clone, use the path of the repository folder instead of the package name.
+
+> [!WARNING]
+> With `session` set, version 0.1.2 on npm **streams from her everyday session by default**, which cannot keep private chats off the stream. That is the opposite of what is described below. If you use it, add `apart: true` (needs DSH 0.3 or later), or choose 「另开一条会话播」 (a separate session) when starting. `session: fish-home` and `recall` need 0.1.3 or later.
 
 **2. Rehearse first.** It works with no configuration: the voice is a series of beeps that needs no GPU, and you send the chat yourself. See step 3 first in two cases. A browser cannot log in to the DSH desktop app, so set `port` there. DSH 0.2 cannot seal a separate session, so set `session` there, and she then streams from her everyday session.
 
-In a browser that is logged in to DSH, open `/fish-live/panel/`:
+In a browser that is logged in to DSH, open `/fish-live/panel/`, or click 「打开控制台」 (open console) under 「设置 → 直播」 in DSH:
 
 1. Put the stage page (「舞台页」) address into a Browser source in OBS, at 1920×1080. The address contains a key, so don't share it.
 2. Click 「开播」 (start), write the handoff note under 「这场要讲什么」 (what this stream is about), tick 「我看过了，都可以公开讲」 ("I have read it and all of it may be public"), and click 「开播」 again.
@@ -123,7 +126,7 @@ To look at the stage in your own browser, add `?preview` to its address. It has 
 ```yaml
 - id: fish-live
   config:
-    session: id-of-her-everyday-session   # leave out to use a new session with a handoff note
+    session: fish-home                    # follows dsh-fish, even when she moves to a new session. Without dsh-fish, write that session's id. Leave it out to use a new session with a handoff note
     port: 39600                           # an extra local-only port, needed with the DSH desktop app
     tts:
       engine: breeze                      # or openai: takes /v1/audio/speech, returns mono 16-bit PCM or WAV
@@ -132,9 +135,20 @@ To look at the stage in your own browser, add `?preview` to its address. It has 
       refText: the exact words spoken in the reference audio
 ```
 
-With `port` set, the console moves to `http://127.0.0.1:39600/fish-live/control/<key>/`. The key is in `$DSH_HOME/fish-live/control-key`; don't share it. If you use the [fish-bridge gate](https://github.com/mochi-fish/fish-sessionless/blob/main/docs/zh/bridge/gate-and-ledger.md) or dsh-fish, also add `live_say` and the related tools to the allowlist. See [Streaming from an existing session (ZH)](docs/sessions.md#在已有的会话里播).
+With `port` set, the console moves to `http://127.0.0.1:39600/fish-live/control/<key>/`. The key is in `$DSH_HOME/fish-live/control-key`; don't share it. To get a session's id, open that session's menu in the DSH sidebar and click 「复制 Session ID」 (copy session ID).
 
 Then pick what you need: [Bilibili chat](docs/danmaku.md), [voice](docs/voice.md), [a Live2D model](docs/live2d.md), or [letting the plugin start OBS, the voice service and the game (`services`)](docs/services.md). These pages are in Chinese.
+
+## 🧩 Using It with Other Plugins
+
+It can stream on its own: `persona` says who she is, and every stream gets a new session with the handoff note you wrote. Add any of these in any combination. Leaving one out only costs you what is in its row.
+
+| Also install | What it adds | What else to set |
+|---|---|---|
+| [dsh-fish](https://github.com/mochi-fish/dsh-fish) | The one on stage is her everyday self: she writes her own briefing, asks herself what she can't recall, and gets the recap back afterwards | `session: fish-home`. With dsh-fish 1.4.6 or older, also add [these six tools (ZH)](docs/sessions.md#装了门或-dsh-fish) to the tools she may use on its settings page. Later versions find them by themselves |
+| [fish-bridge](https://github.com/mochi-fish/fish-sessionless/tree/main/packages/fish-bridge) | QQ group members and visitors talk to her in that session too. Turns they cause cannot touch the stream. When she streams from that session, turns caused by chat also get a few tools such as sending memes | Nothing for the default mode. Streaming from her everyday session with an older gate needs a change to `gate.json`, see [here (ZH)](docs/sessions.md#装了门或-dsh-fish) |
+| [fish-ledger](https://github.com/mochi-fish/fish-sessionless/tree/main/packages/fish-ledger) | When she streams from her everyday session, one more gate guards the turns caused by chat, and they go into its ledger, which holds no original text | Nothing here. It needs its own ledger and identity settings, see its README |
+| [trillion-context](https://github.com/mochi-fish/trillion-context) | Her everyday session can grow very long without forgetting, and turns caused by the stream can compress it too. When she asks herself something, compressed old talk can be searched | Nothing here. With dsh-fish installed too, see its README on whether `search_context` and `decompress` have to be allowed by hand |
 
 ## 🎮 Playing Games on Stream
 
@@ -173,6 +187,8 @@ You download both mods yourself. None of their code is included here.
 - **RimWorld**: four sessions in the real game (1.7, a little over 200 mods). Starting a colony, building, farming, research, loading a save and fighting animals all worked, and the last part of one session was broadcast. Answering chat and talking about the game in separate turns was added later and has only been run against a simulation. Pop-ups and text from mods go on stream as they are, so check your mod list before a public stream.
 - **Changing sessions during a very long stream (hundreds of turns)**: not done. When DSH wants to compact the session, its extra request is blocked here and that turn gets no answer. Ending the stream and starting again fixes it.
 - **DSH versions**: run together with dsh-fish, fish-bridge and fish-ledger, with a fake model, on six versions from 0.2.1-rc.4 to 0.4.0-alpha.1. See the [multi-version check (ZH)](https://github.com/mochi-fish/fish-sessionless/blob/main/tools/README.md#host-checkmjs在真的-dsh-上试插件).
+- **Following her to a new session** (`session: fish-home`): run on a real DSH with a fake model, changing the session by hand in dsh-fish. We have not yet seen her fill one up and change by herself.
+- **macOS**: not run. Bililive_dm exists only for Windows, so on macOS and Linux chat has to come from the [direct connection to Bilibili (ZH)](docs/danmaku.md#直接连-b-站).
 
 ## 🤝 Contributing & Security
 
