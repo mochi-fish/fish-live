@@ -30,7 +30,13 @@ for (const [title, names] of GROUPS) {
 // 配了通话才露出来。DSH 自己的网页用登录认人，网址里不用钥匙
 const call = h('a', { href: '/fish-call/', target: '_blank', title: '打电话', 'aria-label': '打电话', hidden: true }, icon('phone'), h('span', {}, '打电话'))
 $('nav').append(call)
-if (location.pathname.startsWith('/fish-live/control/')) post('phone-path').then(({ path }) => { if (path) call.href = path }, () => {})
+// 从自己的端口开的控制台，那边要带钥匙。通话配好了才问得到，没问到就下次再问
+let keyed = !location.pathname.startsWith('/fish-live/control/')
+function dialAt() {
+  if (keyed) return
+  keyed = true
+  post('phone-path').then(({ path }) => { if (path) call.href = path; else keyed = false }, () => { keyed = false })
+}
 
 const THEMES = { auto: 'light dark', light: 'light', dark: 'dark' }
 let theme = 'auto'
@@ -79,6 +85,7 @@ function draw(s) {
   mute.textContent = s.phase === 'muted' ? '恢复说话' : '闭嘴'
   mute.classList.toggle('on', s.phase === 'muted')
   mute.disabled = !['live', 'muted'].includes(s.phase)
+  if (s.phone?.phase) dialAt()
   call.hidden = !s.phone?.phase
   const wrong = [s.error, s.tts?.error, s.game.error, s.bili.error, s.model.error, s.phone?.error].filter(Boolean)
   errorBar.hidden = !wrong.length

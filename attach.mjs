@@ -20,8 +20,11 @@ const TOUCH = new Set([DO, TYPE, END, SHUT])
 // 群里、来客的话引起的那一轮：桥送来的（im- 开头，只有 -a 收尾的是主人自己说的，-x 里夹着别人的话），
 // 从 dsh-fish 的 /say 递进来的（主人说的写明 say-owner-），聊完以后有人接话的（-r），帮手的回话里没写明只有主人在场的
 const OTHERS = /^(?:sys-)?(?:im-(?!.*-a$)|after-\d+-r$|helper-reply-\d+$)|^say-(?!owner-)/
-// 直播递的弹幕。重启以前递的、递的时候超时了的，号已经不在 asked 里，照样是观众的话
+// 下面两样是认号的。重启以前递的、递的时候超时了的，号已经不在 asked 里，照样按当时的限
+// 直播递的弹幕，是观众的话
 const CROWD = /^sys-im-live-/
+// 按「执行请求」递的，号里带着这一轮要不要限：h 是里面有观众的话的，g 是游戏里来的，q 是都没有、只等她答的
+const OURS = /^sys-proactive-live-\d+-([hgq])\d+$/
 const GATE = Symbol.for('fish-ledger/bridge-gate')
 // 观众引起的那几轮最多能用这些：@mochi-fish/audience 的表里不看参数就放的。那道门可以再收紧，放不宽。
 // 要看参数才放的（读文件、翻记录这些）不列：门设成只记不挡（audit）时，没有人替它们看参数
@@ -214,11 +217,27 @@ export function attach(ctx, { sessionId, cues, on, recall = [], idle = () => tru
     for (const off of offs) try { off() } catch { /* 会话已经没了 */ }
   }
   /**
+   * 递进去了、却再也不会轮到的，不再等：排着的时候被主人删了，或者那条会话收起来了（宿主拿走它，一轮没跑就完）。
+   * 不清掉的话就一直算「还有话没答完」，她换了会话也不跟过去，直播开不了。没在答的时候才看：答着的刚从队里拿走，还没到她眼前。
+   */
+  function tidy() {
+    const { nextTurn, nextStep } = agentNow()?.inbox ?? {}
+    if (closed || round || !asked.size || !Array.isArray(nextTurn) || !Array.isArray(nextStep)) return
+    const queued = new Set([...nextTurn, ...nextStep].flatMap(m => [m.id, m.source?.rpcId]))
+    for (const [rpc, { sent, turn, home }] of asked) {
+      if (!sent || queued.has(rpc) || !home && !idle()) continue // 播着的时候，弹幕那几句归导演管
+      asked.delete(rpc)
+      dropped.delete(turn)
+      home?.done('lost')
+    }
+  }
+  /**
    * dsh-fish 给她换了会话，跟过去。递话、挂工具、守门认的是同一个 id，一口气换完，中间不等。
    * 在播、这边还有话没答完时不换：门跟去了新的那条，留在旧的里的观众那几轮就没人挡了。
    * 新的那条正答到一半也不换：前半轮没看着，不知道是谁引起的，等它答完。
    */
   function move() {
+    tidy()
     if (closed || shifting || !following || round || asked.size || !idle()) return
     const next = fishRoom()?.id
     if (next === undefined || next === id || running.has(next)) return
@@ -288,6 +307,9 @@ export function attach(ctx, { sessionId, cues, on, recall = [], idle = () => tru
         // 直播递的弹幕也算 others；不是直播递的才是群里、来客那边来的
         round.foreign ||= theirs
         round.guest ||= CROWD.test(rpc)
+        const [, kind] = OURS.exec(rpc) ?? []
+        if (kind === 'g') round.game = true
+        else if (kind) round.home = { limited: kind === 'h' || round.home?.limited, done: round.home?.done ?? [] }
         return
       }
       const { turn, game, home } = asked.get(rpc)
@@ -338,38 +360,47 @@ export function attach(ctx, { sessionId, cues, on, recall = [], idle = () => tru
       const { agent, error } = await sc.resolveAgent(id) // 会话没打开时会先打开
       if (!agent) throw error
       agent.followup({ id: rpcId, role: 'user', content: [{ type: 'text', text }], source: { kind: 'fish-live', rpcId } })
+      entry.sent = true
     } catch (err) {
       asked.delete(rpcId)
       throw err
     }
   }
 
+  /** 她现在住的是不是这条会话。不是就抛，写明怎么办 */
+  function here() {
+    move()
+    const room = fishRoom()
+    if (following && !room?.id) throw new Error(`没找到她平时那条会话：${homeFile()} 里没有，或者读不出来。装好 dsh-fish、和她说过话就有了；没装 dsh-fish 的，把配置里的 session 换成那条会话的 id。`)
+    if (following && room.id !== id) throw new Error('她刚换了一条新会话，旧的那条里还有话没答完。等它答完，再点一次；它停着不动的话，到旧的那条里点「继续发送队列」，或者把排着的删掉。')
+    if (room?.id && !sameSession(room.id, id) && room.known.some(x => sameSession(x, id))) {
+      throw new Error(`她换过会话了，配置里的 session 还是旧的那条。改成 session: ${FOLLOW}，以后会自己跟着换；只想换这一次，就改成 session: ${room.id}。改完重启 DSH。`)
+    }
+  }
+
   return {
     get id() { return id },
+    here,
     /** 她正在忙别的（主人在跟她说话、别处来了消息） */
     get busy() { return round !== undefined },
     /** 平时那条会话接不接得上。接不上就抛，写明怎么办 */
     async check() {
-      move()
+      here()
       const wrong = register(agentNow()) // 上次没挂上的，再试一次
       if (wrong) throw new Error(wrong)
-      const room = fishRoom()
-      if (following && !room?.id) throw new Error(`没找到她平时那条会话：${homeFile()} 里没有，或者读不出来。装好 dsh-fish、和她说过话就有了；没装 dsh-fish 的，把配置里的 session 换成那条会话的 id。`)
-      if (following && room.id !== id) throw new Error('她刚换了一条新会话，旧的那条里还有话没答完。等它答完，再点一次；一直这样就重启 DSH。')
-      if (room?.id && !sameSession(room.id, id) && room.known.some(x => sameSession(x, id))) {
-        throw new Error(`她换过会话了，配置里的 session 还是旧的那条。改成 session: ${FOLLOW}，以后会自己跟着换；只想换这一次，就改成 session: ${room.id}。改完重启 DSH。`)
-      }
       const { items } = await sc.list({}, AbortSignal.timeout(30_000))
       if (!items.some(s => String(s.sessionId) === id)) throw new Error(following ? '找不到她平时那条会话，DSH 的列表里没有。可能收起来或者删掉了。' : `找不到配置里写的那条会话。在 DSH 侧栏那条会话的菜单里点「复制 Session ID」，填进 session；装了 dsh-fish 的可以写 session: ${FOLLOW}。`)
     },
     async say(turn, text, { guest, game } = {}) {
-      if (!guest) return void await follow(turn, text, { turn, game })
+      if (!guest) return void await follow(game ? 'g' + turn : turn, text, { turn, game })
       // 记号和抬头照 fish-bridge 送别人的话的写法，门、证据账和 dsh-fish 才不会当成主人说的
       const requestId = `sys-im-live-${Date.now()}-${turn}-m`
-      asked.set(requestId, { turn, game })
+      const entry = { turn, game }
+      asked.set(requestId, entry)
       ctx.emit('dsh-fish/source', { rpcId: requestId, scene: 'group', guest: true })
       try {
         await sc.prompt({ requestId, sessionId: id, mode: 'queue', content: [{ type: 'text', text: `（直播 · live:danmaku）\n${text}` }] }, AbortSignal.timeout(60_000))
+        entry.sent = true
       } catch (err) {
         asked.delete(requestId)
         throw err
@@ -391,9 +422,9 @@ export function attach(ctx, { sessionId, cues, on, recall = [], idle = () => tru
             const ok = reason === 'completed' && Boolean(wrote)
             if (expired) late?.(ok, wrote)
             else if (ok) resolve(wrote)
-            else reject(new Error('没答完：' + reason))
+            else reject(new Error(reason === 'lost' ? '话没递到她眼前。可能是她平时那条会话收起来了，或者排着的时候删掉了。' : '没答完：' + reason))
           }
-          follow('h' + ++thoughts, text, { home: { limited, done } }).catch(reject)
+          follow((limited ? 'h' : 'q') + ++thoughts, text, { home: { limited, done } }).catch(reject)
         })
       } finally { clearTimeout(timer) }
     },

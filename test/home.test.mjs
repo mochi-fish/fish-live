@@ -339,6 +339,25 @@ test('场记没写成、没交成：留在盘上，下次写开播单之前拿�
   build(t, host(answers), stage(), dir)
 })
 
+test('播完时她已经换了会话、配置还是旧的：场记不交到旧的那条，留着', async t => {
+  const fish = temp(t)
+  const before = process.env.DSH_FISH_HOME
+  process.env.DSH_FISH_HOME = fish
+  t.after(() => { if (before === undefined) delete process.env.DSH_FISH_HOME; else process.env.DSH_FISH_HOME = before })
+  const h = host(answers)
+  const dir = temp(t)
+  const show = build(t, h, stage(), dir)
+  await show.start({ handoff: '聊颜色' })
+  await until(() => show.state().recent.some(r => r.type === 'say'), '出声')
+  writeFileSync(join(fish, 'home.json'), JSON.stringify({ sessionId: 'new', rotatedFrom: 's' }))
+  await show.stop()
+  await until(() => !show.state().recapping, '收完')
+  assert.match(show.state().error, /场记还没交回.*她换过会话了/)
+  assert.equal(h.sent.length, 1) // 只有开播单那一次
+  assert.deepEqual(JSON.parse(readFileSync(join(dir, 'carry.json'), 'utf8')).map(x => x.handed), [undefined])
+  assert.equal((await show.archive.list())[0].recap, 'stuck')
+})
+
 test('场记递了没等到答：不再递第二份，晚到的答案也算收下；重启后补交时写明可能交过', async t => {
   const h = host(answers)
   const s = stage()

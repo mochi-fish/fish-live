@@ -29,6 +29,7 @@ const temp = t => {
 function build(t, { config = {}, dir = temp(t), answer = () => '我是大肥鱼，在等主人。', auto = false, busy, now } = {}) {
   const w = { dir, asked: [], said: [], events: [], lines: [], cancels: 0, wrote: [] }
   const desk = {
+    here() { if (w.moved) throw new Error('她换过会话了。') },
     async think(text, opts = {}) {
       w.asked.push(text)
       const got = await answer(text, opts)
@@ -686,4 +687,50 @@ test('挂了马上开播：平时那条会话可能就在台上，记录等下�
   await delay(20)
   assert.equal(w.asked.length, 1) // 只有通话单
   assert.equal(w.call.state('a').handing, true)
+})
+
+test('她换过会话了：电话打不通，说怎么改；打到一半才换的，记录留着，好了再交', async t => {
+  const w = build(t)
+  writeFileSync(join(w.dir, 'sheet.json'), JSON.stringify({ at: Date.now(), text: '旧的那条写的。' }))
+  w.moved = true
+  w.call.dial('a')
+  await until(() => w.call.phase === 'off', '没接通')
+  assert.match(w.call.state('a').error, /^她换过会话了/)
+  assert.deepEqual([w.asked, w.said], [[], []])
+
+  w.moved = false
+  await w.dial()
+  w.played()
+  await w.talk('明天记得提醒我交房租')
+  w.moved = true
+  w.call.hangup('a')
+  await until(() => /还没交给平时的她.*她换过会话了/.test(w.call.state('a').error), '说没交成')
+  const left = () => JSON.parse(readFileSync(join(w.dir, 'carry.json'), 'utf8'))
+  assert.deepEqual([w.asked, left().map(x => x.handed)], [[], [undefined]]) // 没递出去，不能记成递过
+
+  // 改好配置，插件重新起来：一分钟后自己交，不用再打一通
+  await w.call.close()
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const again = build(t, { dir: w.dir })
+  assert.equal(again.asked.length, 0)
+  t.mock.timers.tick(60_000)
+  t.mock.timers.reset()
+  await until(() => again.asked.length === 1, '补交')
+  assert.match(again.asked[0], /明天记得提醒我交房租/)
+  await until(() => !left().length, '交完')
+})
+
+test('pace 里只写了键没写值：当没写；定时器里出了错只挂这一通，不往外抛', async t => {
+  const w = build(t, { config: { pace: { idleMs: null, giveUpMs: null, endMs: null } } })
+  assert.equal(w.call.state('a').pace.endMs, 600)
+  await w.dial()
+  w.played()
+  await delay(700) // 够它看两三次「多久没人说话了」
+  assert.equal(w.call.phase, 'live')
+
+  const bad = build(t, { config: { pace: { get idleMs() { return new Proxy([], { get() { throw new Error('坏了') } }) } } } })
+  await bad.dial()
+  bad.played()
+  await until(() => bad.call.phase === 'off', '挂断')
+  assert.equal(bad.call.state('a').error, '出错了，挂了：坏了')
 })

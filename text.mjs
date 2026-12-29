@@ -12,6 +12,8 @@ const NOT_SENT = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EHOSTUNREACH', 'ENETUNRE
 export const notSent = err => NOT_SENT.has(err.cause?.code)
 /** 请求发出去了，没等到回话：对方可能已经照做了 */
 export const unsure = message => Object.assign(new Error(message), { unsure: true })
+/** 配置里只写了键没写值的（yaml 读出来是 null），当没写，不让它盖掉缺省 */
+export const given = config => Object.fromEntries(Object.entries(config ?? {}).filter(([, v]) => v !== null && v !== ''))
 /** 报错里只写端口，不写地址：地址可能是主人家里的，这些话她也看得到 */
 export const portOf = url => { try { return (new URL(url).port || '默认') + ' 端口' } catch { return '网址没写对' } }
 /** 工具抛的错怎么跟她说 */

@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { createCarry } from '../home.mjs'
 import { keyOf } from '../http.mjs'
 import { openSession } from '../session.mjs'
-import { clean, splitter, squash } from '../text.mjs'
+import { clean, given, splitter, squash } from '../text.mjs'
 import { createVoice, reachable } from '../voice.mjs'
 import { createEars } from './ears.mjs'
 import { decide, echoes, heardOf, PACE, sizeOf, waitFor } from './talk.mjs'
@@ -17,6 +17,7 @@ const FRESH = 600_000 // 通话单这么久以内的接着用：多半是断了�
 const GRACE = 15_000 // 网页断了等这么久，刷新一下还能接着说
 const DUMB = 30_000 // 一句话开了头，这么久没有下文，就当没说
 const CLOCK_MS = 300_000 // 隔这么久再告诉她一次几点了
+const LEFT = '通话记录还没交给平时的她，过一会儿再交：'
 
 const stamp = at => new Date(at).toLocaleString('zh-CN', { year: 'numeric', month: 'long', day: 'numeric', weekday: 'long', hour: '2-digit', minute: '2-digit' })
 
@@ -27,7 +28,7 @@ const stamp = at => new Date(at).toLocaleString('zh-CN', { year: 'numeric', mont
 export function createCall(ctx, config, directory, { desk, look = { cues: [] }, busy = () => undefined, open = openSession, ears = createEars(config.ears), now = Date.now }) {
   if (!desk) throw new Error('打电话要先在配置里写 session，那是她平时的那条会话。')
   if (ctx.tools && typeof ctx.tools.setRoot !== 'function') throw new Error('这个 DSH 太旧，另开的会话关不掉别的插件的工具，打不了电话。升到 0.3 以上。')
-  const pace = { ...PACE, ...config.pace }
+  const pace = { ...PACE, ...given(config.pace) }
   // 合成比说话快，攒一点点就放；两次回复之间也不用隔开
   const tts = { bufferMs: 250, ahead: 0, ...config.tts }
   mkdirSync(join(directory, 'calls'), { recursive: true, mode: 0o700 })
@@ -110,6 +111,7 @@ export function createCall(ctx, config, directory, { desk, look = { cues: [] }, 
   }
 
   async function ring(mine) {
+    desk.here() // 她换过会话了：别拿着旧的那条写的单子接通，记录也没处交
     const [sheet] = await Promise.all([sheetFor(mine), reachable(tts), ears.check()])
     if (call !== mine) return
     const last = tailOf(mine)
@@ -136,7 +138,8 @@ export function createCall(ctx, config, directory, { desk, look = { cues: [] }, 
         tell(mine, type, data)
       },
     })
-    mine.timer = setInterval(() => tick(mine), 250)
+    // 定时器里抛出去的错没人接，整个 DSH 都会跟着退
+    mine.timer = setInterval(() => { try { tick(mine) } catch (err) { hang(mine, '出错了，挂了：' + err.message) } }, 250)
     mine.nudges.push({ text: last ? AGAIN : HELLO })
     pump(mine)
   }
@@ -489,6 +492,10 @@ export function createCall(ctx, config, directory, { desk, look = { cues: [] }, 
       if (!text) { carry.drop(item.id); continue }
       // 打到一半崩了的没记多久，看最后一行是什么时候的
       const minutes = item.minutes ?? Math.round((Date.parse(entries.at(-1).at) - item.at) / 60_000)
+      try { desk.here() } catch (err) {
+        stuck = LEFT + err.message
+        return again(300_000)
+      }
       waiting.add(item.id)
       const done = () => {
         waiting.delete(item.id)
@@ -504,7 +511,7 @@ export function createCall(ctx, config, directory, { desk, look = { cues: [] }, 
         done()
       } catch (err) {
         if (!err.expired) waiting.delete(item.id)
-        stuck = '通话记录还没交给平时的她，过一会儿再交：' + err.message
+        stuck = LEFT + err.message
         return again(300_000)
       }
     }

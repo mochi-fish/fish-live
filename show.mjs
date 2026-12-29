@@ -449,6 +449,8 @@ export function createShow(ctx, config, directory, { open = openSession, openGam
         if (item.id === archive.live?.id || waiting.has(item.id) || quitting) continue
         const { said, title, rehearsal } = await archive.spoken(item.id).catch(() => ({ said: [] }))
         if (said.length) {
+          // 她换过会话了：别交到旧的那条去
+          try { desk.here() } catch (err) { noteAfter(item.id, { type: 'stuck', text: err.message }); throw err }
           const wrote = item.text || linesText(said)
           if (!item.handed) noteAfter(item.id, { type: 'recap', text: wrote, dropped: item.dropped, missed: item.missed })
           const text = carryText({ title, rehearsal, text: wrote, dropped: item.dropped, missed: item.missed, handed: item.handed })

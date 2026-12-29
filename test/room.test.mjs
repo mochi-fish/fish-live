@@ -403,6 +403,68 @@ test('没答成点了重试：是谁引起的照上一轮算；重启以前递�
   h.end('s')
 })
 
+test('DSH 崩了再开，上次递的还排着：照当时的限，不会放开', async t => {
+  fishHome(t)
+  const before = host('s')
+  const a = attach(before.ctx, { sessionId: 's', cues: [], on: quiet })
+  a.think('场记，里面有观众的话', { limited: true, ms: 50 }).catch(() => {})
+  a.think('主人打电话来了', { ms: 50 }).catch(() => {})
+  await a.say(7, '【游戏】…', { game: true })
+  await a.say(8, '【导播】开播了')
+  await until(() => before.sent.length === 4, '递进去')
+  const [recap, sheet, game, cue] = before.sent.map(([, m]) => m.source.rpcId)
+  // 另起一份，账上什么都没有
+  const h = host('s')
+  attach(h.ctx, { sessionId: 's', cues: [], on: quiet })
+  const allowed = (ids, name) => { h.turn('s', ...ids); const ok = h.allow('s', name); h.end('s'); return ok }
+  assert.deepEqual([[recap], [recap, sheet], [sheet, recap], [game], [sheet], [cue]].map(ids => allowed(ids, 'bash')), [false, false, false, false, true, true])
+  assert.ok(allowed([recap], 'her_recall') && allowed([recap], 'im_send'))
+})
+
+test('递进去了却再也轮不到的（排着时被删了、会话收起来了）：马上说，不再占着，换会话照样跟过去', async t => {
+  const write = fishHome(t, { sessionId: 'a' })
+  const h = host('b')
+  const agent = h.add('a')
+  const queue = []
+  agent.inbox = { nextTurn: queue, nextStep: [] }
+  agent.followup = m => queue.push(m)
+  h.listed = ['a', 'b']
+  const a = attach(h.ctx, { sessionId: FOLLOW, cues: [], on: quiet })
+  const lost = async (what, take) => {
+    const asked = a.think('写张单子', { ms: 3000 })
+    asked.catch(() => {})
+    await until(() => queue.length, '递进去')
+    h.turn('b', 'desk'); h.end('b') // 还排着：接着等
+    assert.equal(await Promise.race([asked.catch(() => '不等了'), delay(20, '还在等')]), '还在等', what)
+    take()
+    await assert.rejects(asked, /没递到她眼前.*收起来了/, what)
+  }
+  await lost('收起来了', () => { h.event('a', 'turn/start'); queue.shift(); h.event('a', 'turn/end', { reason: { kind: 'blocked' } }) })
+  await lost('被删了', () => { queue.shift(); h.turn('b', 'desk'); h.end('b') })
+  // 等过头以后才被删的，也告诉一声，换会话不受影响
+  let late
+  await assert.rejects(a.think('写张单子', { ms: 20, late: ok => { late = ok } }), /等太久了/)
+  write({ sessionId: 'b' })
+  await assert.rejects(a.check(), /刚换了一条新会话.*继续发送队列/)
+  assert.throws(() => a.here(), /刚换了一条新会话/)
+  queue.shift()
+  await a.check()
+  assert.deepEqual([a.id, late], ['b', false])
+  // 正答着的不算：刚从队里拿走，还没到她眼前
+  write({ sessionId: 'a' })
+  h.turn('b', 'desk'); h.end('b')
+  assert.equal(a.id, 'a')
+  const asked = a.think('写张单子')
+  await until(() => queue.length, '递进去')
+  const [m] = queue
+  h.event('a', 'turn/start'); queue.shift()
+  h.turn('b', 'desk'); h.end('b')
+  h.event('a', 'user/message', m)
+  h.event('a', 'assistant/message', { message: { content: [{ type: 'text', text: '写好了' }] } })
+  h.end('a')
+  assert.equal(await asked, '写好了')
+})
+
 test('翻记忆的那几轮：recall 里写的也放，只认全名，能跑命令、上网的写了也不放', async t => {
   fishHome(t)
   const run = async recall => {
