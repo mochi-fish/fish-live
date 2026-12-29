@@ -189,6 +189,9 @@ test('整场：流程单、她自己换环节、插话、替她念、准备下�
     if (!res.ok) throw new Error(data.error)
     return data
   }
+  // DSH 侧栏里的控制台套着这一页，所以同一个地址的网页能套；别的网站不行
+  const { headers } = await fetch(url)
+  assert.match(headers.get('content-security-policy'), /frame-ancestors 'self'$/)
   for (const [path, code] of [['console/app.js', 200], ['console/style.css', 200], ['console/no.js', 404], ['console/..%2fstage.html', 404]]) assert.equal((await fetch(url + path)).status, code, path)
 
   await assert.rejects(call('tell', { text: '喂' }), /没在播/)

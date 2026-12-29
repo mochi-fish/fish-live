@@ -191,39 +191,56 @@ test('打开网页：没开成就说，说的时候不带钥匙；一直不退�
   await assert.rejects(browse(`http://127.0.0.1:39611/fish-call/${key}/`), err => err.message.includes('/fish-call/<钥匙>/') && err.message.includes('fish-call/call-key') && !err.message.includes(key))
 })
 
-/** 设置页：假的 React，只把画出来的东西摆成树 */
-function settings(t, state, { desktop } = {}) {
+/** 侧栏控制台里的「直播」：假的 React，只把画出来的东西摆成树 */
+function settings(state, { desktop, states = [] } = {}) {
   const opened = []
   const asked = []
   const h = (type, props, ...children) => ({ type, props: props ?? {}, children: children.flat() })
-  const values = [state, '', '']
-  let Section
+  const values = [...states]
   const box = vm.createContext({
-    ...desktop && { dshDesktop: {} }, setInterval, clearInterval,
+    ...desktop && { dshDesktop: {} }, setTimeout, clearTimeout, URLSearchParams,
     fetch: async (...args) => { asked.push(args[0]); return { ok: true, json: async () => ({}) } },
     window: { open: (...args) => { opened.push(args) }, __ModuleLoader__: { load({ factory }) {
-      const { apply } = factory(() => ({ createElement: h, useEffect() {}, useState: () => [values.shift(), () => {}] }))
-      apply({ effect: fn => fn(), slots: { inject: (_name, fn) => fn(), register: (_slot, component) => { Section = component } } })
+      const { apply } = factory(() => ({ createElement: h, useEffect() {}, useRef: current => ({ current }), useState: first => [values.length ? values.shift() : first, () => {}] }))
+      apply({ effect: fn => fn(), slots: { inject: (_name, fn) => fn(), register() {} } })
     } } },
   })
   vm.runInContext(readFileSync(new URL('../ui/client.js', import.meta.url), 'utf8'), box)
-  const all = node => [node, ...(node?.children ?? []).flatMap(all)]
-  const nodes = all(Section())
-  return { opened, asked, click: text => nodes.find(n => n?.type === 'button' && n.children.includes(text)).props.onClick(), text: nodes.filter(n => typeof n === 'string').join('\n') }
+  const section = vm.runInContext(`globalThis[Symbol.for('mochi-fish.console')]`, box).sections.get('live')
+  const all = node => typeof node?.type === 'function' ? all(node.type({ ...node.props, children: node.children })) : [node, ...(node?.children ?? []).flat(Infinity).flatMap(all)]
+  const nodes = () => all(section.view({ page: 'live', go() {} }))
+  const card = section.sum({ data: state, error: '' })
+  return { opened, asked, section, card, nodes, act: text => card.acts.find(a => a.text === text).run(), click: text => nodes().find(n => n?.type === 'button' && n.children.flat(Infinity).includes(text)).props.onClick() }
 }
 
-test('设置页「打开控制台」「打电话」：浏览器里就在这儿开新标签；桌面版才去请本机的浏览器', t => {
-  for (const [text, page, action] of [['打开控制台', '/fish-live/panel/', 'browse'], ['打电话', '/fish-call/', 'phone']]) {
-    const state = { phase: 'off', phone: { phase: 'off' } }
-    const web = settings(t, state)
-    web.click(text)
+test('侧栏控制台里的「打电话」「单独开一个窗口」：浏览器里就在这儿开新标签；桌面版才去请本机的浏览器', () => {
+  const state = { phase: 'off', phone: { phase: 'off' } }
+  for (const [press, page, action] of [[x => x.click('单独开一个窗口'), '/fish-live/panel/', 'browse'], [x => x.act('打电话'), '/fish-call/', 'phone']]) {
+    const web = settings(state, { states: ['failed', ''] })
+    press(web)
     assert.deepEqual([web.opened, web.asked], [[[page, '_blank', 'noopener']], []])
-    const app = settings(t, state, { desktop: true })
-    app.click(text)
+    const app = settings(state, { desktop: true, states: ['failed', ''] })
+    press(app)
     assert.deepEqual([app.opened, app.asked], [[], ['/fish-live/panel/' + action]])
   }
-  // 端口没开成、会话接不上，这一页也看得到
-  assert.match(settings(t, { phase: 'off', error: '39600 端口被别的程序占着' }).text, /端口被别的程序占着/)
+  assert.ok(!settings({ phase: 'off' }).card.acts.some(a => a.text === '打电话'), '没配通话就不出现')
+  // 端口没开成、会话接不上，总览上也看得到
+  assert.ok(settings({ phase: 'off', error: '39600 端口被别的程序占着' }).card.todo.some(x => /端口被别的程序占着/.test(x.text)))
+})
+
+test('侧栏控制台里的「直播」：八页都是控制台那一份，套在里面；哪样没开、为什么，看得到也点得着', async () => {
+  const items = [{ id: 'voice', name: '语音服务', status: 'retry', keep: true, error: '找不到程序' }, { id: 'obs', name: 'OBS', status: 'down' }, { id: 'game', name: '游戏', status: 'up' }]
+  const off = settings({ phase: 'off', services: { items } })
+  const pages = Array.from(off.section.pages, p => p.id) // 换成这边的数组，那边的在另一个 realm 里
+  assert.deepEqual(pages, [...readFileSync(new URL('../ui/console/app.js', import.meta.url), 'utf8').matchAll(/(\w+): \['[^']+', '\w+', \w+Page\]/g)].map(m => m[1]), '左边列的页和控制台里有的页一样')
+  const [frame] = off.nodes()
+  assert.equal(frame.type, 'iframe')
+  assert.equal(frame.props.src, '/fish-live/panel/?dsh#live')
+  // 没在播的时候 OBS 没开不算事；一直要开着的没开成、播着的时候没开，才来叫人
+  assert.deepEqual(Array.from(off.card.todo, x => x.text), ['语音服务：没开成，过会儿再试 找不到程序'])
+  assert.deepEqual(Array.from(settings({ phase: 'live', services: { items } }).card.todo, x => x.page), ['services', 'services'])
+  await off.act('全部打开')
+  assert.equal(off.asked[0], '/fish-live/panel/service-all')
 })
 
 test('缺 Live2D 组件：报错里是照抄就能跑的命令', t => {
