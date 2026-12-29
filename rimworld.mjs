@@ -1,6 +1,6 @@
 import { openSession } from './session.mjs'
 import { createCamera } from './rimcam.mjs'
-import { clean, failText, notSent, unsure } from './text.mjs'
+import { clean, failText, notSent, portOf, unsure } from './text.mjs'
 
 // 她玩 RimWorld 的那一面。游戏里装 ClaudeBridge（只听本机的 MCP 服务），和 Minecraft 一样另开一条封好的会话。
 // 对外的样子和 game.mjs 的 createGame 相同，show.mjs 不用管在玩哪一个。
@@ -25,7 +25,7 @@ export const RIM = {
   maxChars: 240_000, // 一条会话递过这么多字就换一条新的
 }
 
-/** 存档都带这个开头，免得盖掉、读到主人自己的 */
+/** 存档都带这个开头，免得盖掉、读到主人自己的。她叫什么都用它：靠它认自己的存档，跟着名字变，旧的就读不到了 */
 const SAVE = '大肥鱼'
 const NOT_IN_NAME = /[\\/:*?"<>|.]/g
 const saveName = name => {
@@ -57,7 +57,7 @@ const DENY = /^(?:play_|set_time$|get_events$|save_game$|load_game$|list_saves$|
 // 只看不动的：没等到回话也没改什么，再看一次就行
 const READS = /^(?:get|list|find|query|check|read|inspect|search)_|^(?:food_forecast|blueprint_status)$/
 
-export const RIM_PLAYER = `你是大肥鱼，正在直播玩 RimWorld（环世界）。你是动手的那一面：用工具管一个殖民地。说话的那一面也是你，她在直播间聊天，把想做的事写给你，你做完了告诉她。
+export const RIM_PLAYER = `你正在直播玩 RimWorld（环世界）。你是动手的那一面：用工具管一个殖民地。说话的那一面也是你，她在直播间聊天，把想做的事写给你，你做完了告诉她。
 
 怎么玩：
 - 你想事情的时候游戏是暂停的。先看情况，把这一段要做的命令一次下完，再调 pass_time 让时间走，然后就结束这一轮。时间走完、出事、弹窗时会叫你，不用反复查。
@@ -117,7 +117,7 @@ function createBridge(url) {
       if (signal?.aborted) throw signal.reason
       if (timeout.aborted) throw unsure('RimWorld 太久没回话。')
       if (err instanceof TypeError && !notSent(err)) throw unsure('没等到回话就连不上 RimWorld 了。')
-      if (err instanceof TypeError) throw new Error('连不上 RimWorld。游戏开了吗，启用了 ClaudeBridge 吗？')
+      if (err instanceof TypeError) throw new Error(`连不上 RimWorld（${portOf(url)}）。游戏开了吗，启用了 ClaudeBridge 吗？`)
       throw err
     }
   }

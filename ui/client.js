@@ -7,6 +7,8 @@ window.__ModuleLoader__.load({
     const STATUS = { up: '开着', slow: '没答话，可能在忙', starting: '正在开…', retry: '没开成，过会儿再试', down: '没开', checking: '正在看…' }
     const PHASE = { off: '没在播', starting: '正在开播', live: '直播中', muted: '已闭嘴' }
 
+    const PAGE = { browse: '/fish-live/panel/', phone: '/fish-call/' }
+
     async function call(action, body) {
       const res = await fetch('/fish-live/panel/' + action, {
         credentials: 'same-origin', cache: 'no-store',
@@ -27,7 +29,8 @@ window.__ModuleLoader__.load({
         const timer = setInterval(refresh, 2000)
         return () => clearInterval(timer)
       }, [])
-      const act = (action, body = {}) => () => call(action, body).then(() => { setError(''); return refresh() }, err => setError(err.message))
+      // 只有桌面版要请本机的浏览器来开：它的窗口打不开这两个网页。别处就在眼前这个浏览器里开，登录是现成的
+      const act = (action, body = {}) => PAGE[action] && !('dshDesktop' in globalThis) ? () => window.open(PAGE[action], '_blank', 'noopener') : () => call(action, body).then(() => { setError(''); return refresh() }, err => setError(err.message))
       const button = (text, action, body, label) => h('button', {
         type: 'button', onClick: act(action, body), 'aria-label': label,
         style: { font: 'inherit', color: 'inherit', padding: '4px 12px', borderRadius: 6, border: '1px solid currentColor', background: 'transparent', cursor: 'pointer' },
@@ -36,6 +39,7 @@ window.__ModuleLoader__.load({
       const { phone } = state ?? {} // 配了通话才有
       return h('div', { style: { display: 'grid', gap: 12, fontSize: 14, lineHeight: 1.6 } },
         h('div', null, state ? PHASE[state.phase] : '正在读取…'),
+        state?.error && h('div', { role: 'alert' }, state.error),
         ...items.map(i => h('div', { key: i.id, style: { display: 'flex', gap: 8, alignItems: 'center' } },
           h('span', { style: { flex: 1 } }, `${i.name}：${STATUS[i.status] ?? `等「${i.needs}」先开`}${i.keep ? '（自动）' : ''}${i.error ? ' ' + i.error : ''}`),
           ['down', 'retry'].includes(i.status) && button('打开', 'service-start', { id: i.id }, '打开' + i.name))),

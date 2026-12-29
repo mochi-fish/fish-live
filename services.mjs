@@ -29,6 +29,10 @@ function alive(pid) {
   try { process.kill(pid, 0); return true } catch (err) { return err.code === 'EPERM' }
 }
 
+/** ps、tasklist 用不了，说清楚缺什么 */
+const blind = err => '查不了进程：' + (err.code !== 'ENOENT' ? String(err.stderr || err.message).trim().split('\n')[0]
+  : WIN ? '找不到 tasklist.exe。' : '这台机器上没有 ps。装上 procps 就好，或者把 check 换成 tcp:端口。')
+
 /** 正在跑的程序名，小写 */
 async function running() {
   const maxBuffer = 1 << 24
@@ -90,7 +94,7 @@ export function createServices(list, directory, { every = EVERY, now = Date.now,
   let error
   try {
     const ids = new Set()
-    if (list !== undefined && !Array.isArray(list)) throw new Error('services 要写成一个列表。')
+    if (list != null && !Array.isArray(list)) throw new Error('services 要写成一个列表。')
     items = (list ?? []).map(raw => parse(raw, ids))
   } catch (err) { error = err.message } // 写错了只是不看护，不耽误直播
 
@@ -180,8 +184,16 @@ export function createServices(list, directory, { every = EVERY, now = Date.now,
     if (it.waiting) { it.up = undefined; return }
     if (now() < it.lookAt) return
     let up
-    try { up = await probe(it) } catch { return }
+    try { up = await probe(it) } catch (err) {
+      // 不知道它开没开，不能去开，会开出第二份。状态不动，只说为什么
+      it.error = it.blind = blind(err)
+      return
+    }
     if (closed) return
+    if (it.blind) {
+      if (it.error === it.blind) it.error = undefined
+      it.blind = undefined
+    }
     it.lookAt = it.kind === 'http' && up !== false ? now() + 5 * every : 0
     it.slow = up === undefined
     if (it.slow) return
@@ -264,12 +276,25 @@ export function createServices(list, directory, { every = EVERY, now = Date.now,
   }
 }
 
-/** 用系统的浏览器打开一个网页 */
-export function browse(url) {
+/**
+ * 用系统的浏览器打开一个网页。xdg-open 找不到浏览器时会带着错退出，所以多看它两秒；
+ * 有的桌面上它跟着浏览器一直不退，两秒没退就算开了。报错里不能带网址，网址里有钥匙。
+ */
+export function browse(url, { waitMs = 2000 } = {}) {
   const [exe, ...args] = WIN ? ['rundll32.exe', 'url.dll,FileProtocolHandler', url] : process.platform === 'darwin' ? ['open', url] : ['xdg-open', url]
+  const shown = url.replace(/[^/]+\/?$/, '<钥匙>/')
+  const key = url.includes('/fish-live/control/') ? 'fish-live/control-key' : url.includes('/fish-call/') ? 'fish-call/call-key' : undefined
+  const bad = err => new Error((err?.code === 'ENOENT' ? `打不开浏览器：这台机器上没有 ${exe}。` : '打不开浏览器。')
+    + `在这台机器上自己打开 ${shown} 也行${key ? `，钥匙在 DSH 数据目录的 ${key} 文件里` : ''}。`)
   return new Promise((done, no) => {
     const child = spawn(exe, args, { detached: true, stdio: 'ignore', env: childEnv() })
-    child.on('spawn', done).on('error', () => no(new Error('打不开浏览器。')))
+    let timer
+    child.on('spawn', () => { timer = setTimeout(done, waitMs) })
+    child.on('error', err => no(bad(err)))
+    child.on('exit', code => {
+      clearTimeout(timer)
+      code && !WIN ? no(bad()) : done() // rundll32 的退出码不说明问题，不看
+    })
     child.unref()
   })
 }

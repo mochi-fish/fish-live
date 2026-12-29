@@ -28,6 +28,7 @@ export const DEFAULTS = {
   minecraft: {},
   obs: false, // 她自己下播、「准备下播」道完别时，让本机的 OBS 也停推流
   keepSounds: 5, // 留最近几场的录音，0 是不留
+  recall: [], // 替直播翻记忆的那几轮，另外放行哪些工具，写全名
 }
 
 export const ASK = 'ask_myself'
@@ -90,6 +91,7 @@ const DEMO = ['晚上好呀', '第一次来，主播是什么鱼？', '今天吃
 
 export function createShow(ctx, config, directory, { open = openSession, openGame = open, stopObs = stopStream, engaged = () => false } = {}) {
   const c = { ...DEFAULTS, ...config }
+  for (const k of Object.keys(c)) if (c[k] === null) c[k] = DEFAULTS[k] // yaml 里只写了键没写值，当没写
   if (c.tts.engine !== 'beep' && !/^https?:\/\//.test(c.tts.url ?? '')) throw new Error('fish-live：tts.url 没写对。')
   if (c.tts.engine === 'breeze' && !(c.tts.refAudio && c.tts.refText)) throw new Error('fish-live：用 Breeze 要写 tts.refAudio 和 tts.refText。')
   mkdirSync(directory, { recursive: true, mode: 0o700 })
@@ -121,6 +123,8 @@ export function createShow(ctx, config, directory, { open = openSession, openGam
   const live = () => [...stages].some(s => !s.preview)
   let phase = 'off' // off | starting | live | muted
   let error
+  let lost // 平时那条会话接不上，为什么
+  let portError // 自己开的端口没开成，为什么
   let attached // 这场（没在播时是缺省）就在主人那条会话里播
   let drafting // 本体正在写开播单
   let sheetError
@@ -328,6 +332,7 @@ export function createShow(ctx, config, directory, { open = openSession, openGam
       settle()
     },
     leak: leaked,
+    moved(wrong) { lost = wrong },
   }
   function leaked(why) {
     // 宁可停播，也不把不该带的东西带上。场记也不叫她写了，用念过的话顶上
@@ -337,13 +342,21 @@ export function createShow(ctx, config, directory, { open = openSession, openGam
   }
 
   // 配了 session 就在那条会话里播，她在那里一直有 live_say，工具清单不会开播一次变一次
-  const desk = c.session ? attach(ctx, { sessionId: c.session, cues: model?.cues ?? [], on }) : undefined
+  // idle：没在播。session 有值就是台上有人，这时不跟着换会话
+  const desk = c.session ? attach(ctx, { sessionId: c.session, cues: model?.cues ?? [], on, recall: [c.recall].flat(), idle: () => session === undefined }) : undefined
+  /** 平时那条会话还接得上吗。接不上的原因留着，控制台上一直看得到 */
+  const found = () => desk.check().then(() => { lost = undefined }, err => { lost = err.message; throw err })
   // 0.2 的 DSH 不能给一条会话单独换工具总表，封不住，就不让另开
   const sealable = !ctx.tools || typeof ctx.tools.setRoot === 'function'
   const apartUsually = desk !== undefined && c.apart === true && sealable
   attached = desk !== undefined && !apartUsually
-  // 上次没交回去的场记，等宿主起稳了再交
-  const late = desk && carry.list.length ? setTimeout(() => { if (phase === 'off' && !recapping) handBack().catch(() => {}) }, 60_000) : undefined
+  // 等宿主起稳了，看一眼平时那条会话还在不在（太早了会话列表没读完，会误报），再把上次没交回去的场记交了
+  const late = desk ? setTimeout(async () => {
+    try {
+      if (phase === 'off') await found()
+      if (phase === 'off' && !recapping && carry.list.length) await handBack()
+    } catch { /* 接不上的原因记在 lost 里，场记没交成下次再交 */ }
+  }, c.lateMs ?? 60_000) : undefined // lateMs 只给测试用
   late?.unref()
 
   /** 现场手里的工具。屏蔽、下播和大会话里的是同一套 */
@@ -391,7 +404,7 @@ export function createShow(ctx, config, directory, { open = openSession, openGam
     if (drafting && revising) throw new Error('她正在写，等她写完再改。')
     return drafting ??= (async () => {
       try {
-        await desk.check()
+        await found()
         await recapping
         await handBack().catch(() => {}) // 上一场的先交回去，不然她写不出来；交不成也不耽误这场
         const text = (await desk.think(revising ? reviseText(sheetNow(), edited) : sheetText(String(topic ?? '').trim(), await archive.sayings().catch(() => [])))).slice(0, 8000)
@@ -498,7 +511,7 @@ export function createShow(ctx, config, directory, { open = openSession, openGam
       writeFileSync(handoffFile, handoff, { mode: 0o600 })
       const work = join(directory, 'workspace')
       mkdirSync(work, { recursive: true })
-      await desk?.check()
+      if (desk) await found()
       const opened = attached ? { id: desk.id, say: desk.say, cancel: desk.cancel, close: desk.cancel } : await open(ctx, {
         dir: work, title: '直播 ' + new Date().toLocaleDateString('sv'),
         system: systemOf(c.persona, handoff, model?.cues, desk && sheet), on, ...desk && { tools: stageTools() },
@@ -800,7 +813,7 @@ export function createShow(ctx, config, directory, { open = openSession, openGam
     return {
       show: show && { id: show.id, title: show.title, total: show.total, stats: { ...show.stats, people: undefined, minutes: undefined, first: undefined, reply: undefined, goals: undefined, tools: undefined } },
       now: new Date().toISOString(), rundown: rundown.state(), wrapping: wrap !== undefined, shut: [...new Map(shut.map(p => [p.user, { user: p.user, reason: p.reason, ...p.uid && { silenced: true } }])).values()], price, crowd,
-      phase, error, demo: demo !== undefined, key, relayKey, engine: c.tts.engine === 'beep' ? 'beep' : c.tts.url,
+      phase, error: error ?? lost ?? portError, demo: demo !== undefined, key, relayKey, engine: c.tts.engine === 'beep' ? 'beep' : c.tts.url,
       layout, stage: live(), attached, apart: apartUsually, home: desk !== undefined, sealable, sheet: { text: sheetNow(), writing: drafting !== undefined, error: sheetError }, recapping: recapping !== undefined, noted, wondering, sessionId: session?.id, thinking: thinking !== undefined,
       handoff: existsSync(handoffFile) ? readFileSync(handoffFile, 'utf8') : '',
       pending: director?.pending ?? 0, backlog: voice?.backlog ?? 0,
@@ -824,6 +837,8 @@ export function createShow(ctx, config, directory, { open = openSession, openGam
       if (voice?.current) send('line', voice.current)
       return () => stages.delete(s)
     },
+    portFailed(why) { portError = why },
+    get portError() { return portError },
     asset: path => model?.file(path),
     lib: name => model && LIBS.includes(name) ? { type: 'text/javascript; charset=utf-8', body: readFileSync(join(libDir, name)) } : undefined,
     line: id => voice?.find(id),

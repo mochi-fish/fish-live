@@ -40,7 +40,7 @@
 🌊 **[同组织的单会话长期陪伴架构 `mochi-fish/fish-sessionless`](https://github.com/mochi-fish/fish-sessionless)** —— 群聊和来客的话怎么隔开、工具怎么按「谁在说话」放行，讲的是那一套。
 
 > [!NOTE]
-> **状态：彩排版，自用为主。** 真的推流播过，但配置、文件格式和接口都还会变，没有版本承诺。npm 上的版本可能比 `main` 旧。哪些试过、哪些没有，见[还没做和没试过的](#-还没做和没试过的)。
+> **能用在哪。** DSH `0.2.1-rc.4`，或者 `0.2.2-rc.5` 以上、`0.5` 以下；另开会话播、边播边玩要 `0.3` 以上。**试过的**：真的推过流，收过真弹幕，在真的 Minecraft 和 RimWorld 里玩过；Linux 和 Windows 上有自动检查。**没试过的**：macOS，还有[还没做和没试过的](#-还没做和没试过的)里那几样。配置和文件格式还可能变，升级前先看发布说明。npm 上的版本可能比 `main` 旧。
 
 <p align="center">
   <img src="docs/assets/architecture.svg" alt="fish-live 弹幕、导演、现场会话、语音队列和舞台页的流向图" width="100%">
@@ -98,19 +98,22 @@
 
 ## 🚀 快速开始
 
-要求 **Node.js 22 以上**；DSH 用 `0.2.1-rc.4`，或者 `0.2.2-rc.5` 以上、`0.5` 以下。
+插件自己要 **Node.js 22 以上**。DSH 是 npm 装的，就以它自己的要求为准（现在是 24.22.3 以上，或者 26.13.1 以上）；桌面版自带，不用装。DSH 用 `0.2.1-rc.4`，或者 `0.2.2-rc.5` 以上、`0.5` 以下。
 
 **1. 装。** 在 DSH 停着的时候：
 
 ```bash
-dsh plugin --profile web add @mochi-fish/fish-live
+dsh plugin --profile <你的 profile> add @mochi-fish/fish-live
 ```
 
-从仓库装，就把包名换成仓库目录的路径。
+桌面版的 profile 叫 `desktop`，在 DSH 的插件页里装，或者用它自带的命令行；npm 装的一般叫 `web`。要装在带网页界面的 profile 里，别的插件也装进同一个，分开装的互相看不见。从仓库装，就把包名换成仓库目录的路径。
+
+> [!WARNING]
+> npm 上的 0.1.2 写了 `session` 以后，**缺省就在她平时那条会话里播**，私聊挡不住，和下面写的相反。用它的话，配置里写上 `apart: true`（要 DSH 0.3 以上），或者开播时选「另开一条会话播」。`session: fish-home` 和 `recall` 要 0.1.3 以上才有。
 
 **2. 先彩排一场。** 什么都不配就能试：语音是「嘟嘟声」，不用显卡；弹幕自己发。有两种情况要先看第 3 步：桌面版的 DSH 浏览器登录不了，要先写 `port`；DSH 0.2 封不住另开的会话，要先写 `session`，写了就在她平时那条会话里播。
 
-登录着 DSH 的浏览器打开 `/fish-live/panel/`：
+登录着 DSH 的浏览器打开 `/fish-live/panel/`，或者在 DSH 的「设置 → 直播」里点「打开控制台」：
 
 1. 把「舞台页」的网址填进 OBS 的「浏览器」来源，1920×1080。网址里有钥匙，别贴给别人。
 2. 点「开播」，在「这场要讲什么」里写交接单，勾上「我看过了，都可以公开讲」，再点一次「开播」。
@@ -124,7 +127,7 @@ dsh plugin --profile web add @mochi-fish/fish-live
 ```yaml
 - id: fish-live
   config:
-    session: 她平时那条会话的 id   # 不写就每场另开，只带交接单
+    session: fish-home            # 跟着 dsh-fish 走，她换了会话也跟得上。没装它就写那条会话的 id；整行不写就每场另开，只带交接单
     port: 39600                   # 另开一个只在本机的端口，桌面版的 DSH 要用
     tts:
       engine: breeze              # 或 openai：收 /v1/audio/speech、回单声道 16 位 PCM 或 WAV 的
@@ -133,9 +136,20 @@ dsh plugin --profile web add @mochi-fish/fish-live
       refText: 参考音里说的原话，一字不差
 ```
 
-写了 `port`，控制台的网址就换成 `http://127.0.0.1:39600/fish-live/control/<钥匙>/`，钥匙在 `$DSH_HOME/fish-live/control-key`，别给别人。装了 [fish-bridge 的门](https://github.com/mochi-fish/fish-sessionless/blob/main/docs/zh/bridge/gate-and-ledger.md)或 dsh-fish 的，还要把 `live_say` 这几个工具加进白名单，见[在已有的会话里播](docs/sessions.md#在已有的会话里播)。
+写了 `port`，控制台的网址就换成 `http://127.0.0.1:39600/fish-live/control/<钥匙>/`，钥匙在 `$DSH_HOME/fish-live/control-key`，别给别人。会话的 id 在 DSH 侧栏那条会话的菜单里，点「复制 Session ID」。
 
 接下来照需要挑：[接 B 站弹幕](docs/danmaku.md)、[调语音](docs/voice.md)、[配 Live2D 模型](docs/live2d.md)、[让插件去开 OBS、语音和游戏（`services` 的写法）](docs/services.md)。
+
+## 🧩 和别的插件怎么搭
+
+单独装它就能播：她是谁写在 `persona` 里，每场另开一条会话，带着你写的交接单。下面几个随便挑，少装哪个就少那一行的好处，别的照常。
+
+| 再装上 | 多出什么 | 要另外写什么 |
+|---|---|---|
+| [dsh-fish](https://github.com/mochi-fish/dsh-fish) | 台上的就是平时那个她：开播单她自己写，想不起来的去问平时的自己，下播后把场记交回去 | 写 `session: fish-home`。dsh-fish 1.4.6 和更早的，还要在它的设置页把[这六个工具](docs/sessions.md#装了门或-dsh-fish)加进她能用的；往后的版本自己认 |
+| [fish-bridge](https://github.com/mochi-fish/fish-sessionless/tree/main/packages/fish-bridge) | QQ 群友、来客和她说的话也在那条会话里。他们引起的那几轮碰不了直播。在那条会话里播时，弹幕那几轮能多用发表情包这几样 | 缺省的播法不用。在她平时那条会话里播、门又是旧版的，要改 `gate.json`，见[这里](docs/sessions.md#装了门或-dsh-fish) |
+| [fish-ledger](https://github.com/mochi-fish/fish-sessionless/tree/main/packages/fish-ledger) | 在她平时那条会话里播时，弹幕那几轮多一道门把着，也记进它那本不含原文的账 | 这边不用。它自己要配账本和身份，见它的说明 |
+| [trillion-context](https://github.com/mochi-fish/trillion-context) | 她平时那条会话聊得很长也不忘，直播引起的那几轮也能压缩。问平时的自己时，压缩过的旧话也翻得到 | 这边不用。还装着 dsh-fish 的，翻旧话的 `search_context` 和 `decompress` 要不要手动放行，看它的说明 |
 
 ## 🎮 边播边玩
 
@@ -182,6 +196,8 @@ dsh plugin --profile web add @mochi-fish/fish-live
 - **打电话**：在真的 DSH 和浏览器里用假模型、假声音、真听写打通过，还没跟真的她打过。
 - **一场很长（几百轮）时换会话**：还没做。DSH 要压缩会话的时候，附带的请求会被这里拦下来，那一轮就答不出来；收播再开就好。
 - **DSH 版本**：和 dsh-fish、fish-bridge、fish-ledger 一起，用假模型在 0.2.1-rc.4 到 0.4.0-alpha.1 的六个版本上跑过，见[多版本检查](https://github.com/mochi-fish/fish-sessionless/blob/main/tools/README.md#host-checkmjs在真的-dsh-上试插件)。
+- **她换会话时跟过去**（`session: fish-home`）：在真的 DSH 上用假模型、在 dsh-fish 里点「换一条」跑过；还没等到她真的聊满轮数自己换。
+- **macOS**：没跑过。弹幕姬只有 Windows 版，mac、Linux 上收弹幕要[直接连 B 站](docs/danmaku.md#直接连-b-站)。
 
 ## 🤝 参与和安全
 

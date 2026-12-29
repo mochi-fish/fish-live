@@ -109,7 +109,7 @@ test('接进已有的会话：边写边念、只认工具、弹幕那轮挡别�
   delete globalThis[Symbol.for('fish-ledger/bridge-gate')]
   assert.equal(h.guard(h.exec(SAY)), undefined)
   h.event('turn/end', { reason: { kind: 'completed' } })
-  // 弹幕和游戏一起来：按严的限，在游戏里打字哪一轮都行
+  // 弹幕和游戏一起来：按严的限，在游戏里打字照样行
   assert.equal(await h.tools.find(x => x.name === TYPE).execute({ text: '来了' }, h.exec(TYPE)), '打了：来了')
   await a.say(11, '【游戏】…【直播间】…', { guest: true, game: true })
   h.event('turn/start'); h.from(h.prompts.at(-1).requestId); h.event('step/start')
@@ -140,10 +140,11 @@ test('接进已有的会话：边写边念、只认工具、弹幕那轮挡别�
   await a.cancel()
   assert.equal(h.cancels, 0)
   h.event('turn/end')
-  // 群里来的那一轮不往直播间念，派活照样行
+  // 群里来的那一轮碰不了直播：不念，也不能派活、打字、屏蔽人、下播
   h.event('turn/start'); h.from('sys-im-qq-1-1-m'); h.event('step/start')
   assert.match(await tool.execute({ text: '群友好' }, h.exec(SAY, 'g')), /没念出去/)
-  assert.equal(await h.tools.find(x => x.name === DO).execute({ task: '砍树' }, h.exec(DO)), '去做：砍树')
+  for (const name of [DO, TYPE, SHUT, END]) assert.match(h.guard(h.exec(name)), /别处来的消息/, name)
+  for (const name of ['im_send', 'compress']) assert.equal(h.guard(h.exec(name)), undefined, name)
   h.event('turn/end')
 
   // 还排着队就闭嘴：轮到时停掉

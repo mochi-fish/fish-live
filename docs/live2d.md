@@ -4,7 +4,15 @@
 
 不配就用网页里画的那条鱼。要用模型：
 
-1. 下载三个网页组件（约 2 MB，放进 `$DSH_HOME/fish-live/live2d/`）：`node live2d-setup.mjs`。其中 Cubism Core 是 Live2D 的专有软件，用它要接受 [Live2D 的许可](https://www.live2d.com/eula/live2d-proprietary-software-license-agreement_en.html)，所以不随仓库分发。
+1. 下载三个网页组件（约 2 MB，放进 `$DSH_HOME/fish-live/live2d/`）。在终端里跑下面这句，再重启 DSH。没下好的时候，控制台的报错里有写全了路径的同一句，照抄就行。
+
+   ```bash
+   node "$DSH_HOME/profiles/<你的 profile>/node_modules/@mochi-fish/fish-live/live2d-setup.mjs"
+   ```
+
+   `$DSH_HOME` 没设过就是家目录下的 `.dsh`；从仓库装的，跑仓库里的那份。只有桌面版 DSH、没装过 Node 的，先装 [Node.js](https://nodejs.org/) 22 以上。
+
+   其中 Cubism Core 是 Live2D 的专有软件，用它要接受 [Live2D 的许可](https://www.live2d.com/eula/live2d-proprietary-software-license-agreement_en.html)，所以不随仓库分发。
 2. 在配置里写模型在哪（Cubism 3 以上，有 `.model3.json` 的那个文件夹）：
 
 ```yaml

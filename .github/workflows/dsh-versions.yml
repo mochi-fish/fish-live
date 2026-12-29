@@ -53,3 +53,13 @@ jobs:
         env: # Windows 的机器上，缺省的临时目录在慢的 C 盘
           TEMP: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
+      # 不装大肥鱼本体、不装别的，照用户的装法单装也要能开播；再和本体一起装一遍
+      - name: 只装直播，和大肥鱼本体一起装
+        if: matrix.dsh == 'next' && hashFiles('fish-sessionless/tools/combo-check.mjs') != '' && !cancelled()
+        shell: bash
+        run: |
+          node fish-sessionless/tools/host-check.mjs --dsh next --plugin fish-live
+          node fish-sessionless/tools/combo-check.mjs --dsh next --from "live=$PWD/fish-live" --only live --only fish+live
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}

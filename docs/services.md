@@ -41,6 +41,17 @@ services:
     cwd: '…\RimWorld'
 ```
 
+上面是 Windows 的写法。Linux 上的 OBS 写成这样，不用写 `cwd`：
+
+```yaml
+  - id: obs
+    name: OBS
+    check: process:obs
+    command: [obs]
+```
+
+`process:` 靠系统的 `ps` 看程序开没开，精简过的 Linux 里没有的话要装 `procps`。macOS 上还没试过。
+
 | 键 | 是什么 |
 |---|---|
 | `id`、`name` | 代号（小写字母、数字、横线）和给人看的名字 |
