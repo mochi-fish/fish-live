@@ -61,6 +61,8 @@ function follow() {
   for (const el of [outer.documentElement, outer.body]) watch.observe(el, { attributes: true })
   watch.observe(outer.head, { childList: true })
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', copy)
+  // 看的是外面的网页，它比这一页活得久。这一页关了就拆掉，不然外面一直拖着它不放
+  addEventListener('pagehide', e => { if (!e.persisted) watch.disconnect() })
   copy()
 }
 const themeButton = h('button.ghost', { type: 'button', title: '浅色 / 深色', 'aria-label': '浅色、深色切换', onclick() {
