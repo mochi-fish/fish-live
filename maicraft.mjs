@@ -1,7 +1,7 @@
 // 连 MaiCraftMod：它在游戏进程里开着一个只听本机的 MCP 服务（Streamable HTTP，每次回一个 JSON）。
 // 这里只管传话，不认识具体玩法。
 
-import { notSent, unsure } from './text.mjs'
+import { notSent, portOf, unsure } from './text.mjs'
 
 const PROTOCOL = '2025-11-25'
 
@@ -32,7 +32,7 @@ export function createMaicraft({ url }) {
       if (signal?.aborted) throw signal.reason
       if (timeout.aborted) throw unsure('MaiCraft 太久没回话。')
       if (err instanceof TypeError && !notSent(err)) throw unsure('没等到回话就连不上 MaiCraft 了。')
-      if (err instanceof TypeError) throw new Error('连不上 MaiCraft。游戏开了吗，装了 MaiCraftMod 吗？')
+      if (err instanceof TypeError) throw new Error(`连不上 MaiCraft（${portOf(url)}）。游戏开了吗，装了 MaiCraftMod 吗？`)
       throw err
     }
   }

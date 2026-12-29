@@ -1,5 +1,6 @@
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 // Live2D 模型：在本机找到文件，整理出她能用的表情和动作。画在舞台页里（ui/live2d.js）。
 
@@ -41,7 +42,7 @@ const json = file => JSON.parse(readFileSync(file, 'utf8').replace(/^\uFEFF/, ''
  */
 export function loadModel(config, libDir) {
   const missing = LIBS.filter(f => !existsSync(join(libDir, f)))
-  if (missing.length) throw new Error('缺网页组件：' + missing.join('、') + '。先跑 live2d-setup.mjs。')
+  if (missing.length) throw new Error('缺网页组件：' + missing.join('、') + `。在终端里跑一次：node "${fileURLToPath(new URL('live2d-setup.mjs', import.meta.url))}"，再重启 DSH。没装 Node 的要先装。`)
   let main = config.model
   if (!existsSync(main)) throw new Error('找不到模型。')
   if (statSync(main).isDirectory()) {

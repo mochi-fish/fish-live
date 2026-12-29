@@ -12,6 +12,8 @@ const NOT_SENT = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EHOSTUNREACH', 'ENETUNRE
 export const notSent = err => NOT_SENT.has(err.cause?.code)
 /** 请求发出去了，没等到回话：对方可能已经照做了 */
 export const unsure = message => Object.assign(new Error(message), { unsure: true })
+/** 报错里只写端口，不写地址：地址可能是主人家里的，这些话她也看得到 */
+export const portOf = url => { try { return (new URL(url).port || '默认') + ' 端口' } catch { return '网址没写对' } }
 /** 工具抛的错怎么跟她说 */
 export const failText = err => err.unsure
   ? `不知道做没做成：${err.message}可能已经做了，先查清楚现在的情况再决定，别直接重来，也别说成没做成。`
