@@ -32,15 +32,20 @@ window.createPlayer = function createPlayer({ base, query = '', silent = false, 
     const abort = new AbortController()
     const mine = playing = { line, stop() { abort.abort(); for (const n of nodes) n.stop() } }
     let at = 0
-    let whole = false // 声音下全了
-    try {
+    let got = 0 // 收到多少字节了
+    let rest = new Uint8Array(0)
+    // 下到一半断了线，隔一会儿接着下：她那边这句还留着，每次都从头给，收过的跳过去
+    for (;;) try {
       await audio.resume()
       const res = await fetch(base + 'audio/' + id + query, { signal: abort.signal })
-      if (!res.ok) throw new Error(res.status)
-      let rest = new Uint8Array(0)
+      if (!res.ok) break // 这句已经过去了
+      let skip = got
       for (const reader = res.body.getReader();;) {
-        const { done, value } = await reader.read()
-        if (done) { whole = true; break }
+        const { done, value: raw } = await reader.read()
+        if (done) break
+        const value = raw.subarray(skip)
+        skip -= raw.length - value.length
+        got += value.length
         const all = new Uint8Array(rest.length + value.length)
         all.set(rest); all.set(value, rest.length)
         const n = all.length >> 1
@@ -62,26 +67,28 @@ window.createPlayer = function createPlayer({ base, query = '', silent = false, 
           mine.from = when
           setTimeout(() => { if (playing === mine) begin(line) }, (when - audio.currentTime) * 1000)
         }
+        if (at && when > at) mine.from += when - at // 停下来等的那一截没在念
         at = when + buffer.duration
         nodes.push(node)
       }
-    } catch { if (abort.signal.aborted) return }
+      break
+    } catch {
+      await new Promise(resolve => setTimeout(resolve, 500))
+      if (playing !== mine) return
+    }
     setTimeout(() => {
       if (playing !== mine) return
       playing = undefined
       quiet()
       finish(line)
-      if (!silent) tell(id, whole)
+      if (!silent) tell(id)
     }, Math.max(0, at - audio.currentTime) * 1000 + 150)
   }
-  /**
-   * 告诉她这句念完了。断线时报不上去的接着报，不然接回来这句又要从头念一遍；换了下一句或者叫停了就算了。
-   * 声音没下全的只报一次：报不上去，接回来时她会把整句重新送来。
-   */
-  function tell(id, whole) {
-    if (whole) owed = id
+  /** 告诉她这句念完了。断线时报不上去的接着报，不然接回来这句又要从头念一遍；换了下一句或者叫停了就算了 */
+  function tell(id) {
+    owed = id
     fetch(base + 'ended/' + id + query, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })
-      .then(() => { if (owed === id) owed = undefined }, () => setTimeout(() => { if (owed === id) tell(id, whole) }, 1000))
+      .then(() => { if (owed === id) owed = undefined }, () => setTimeout(() => { if (owed === id) tell(id) }, 1000))
   }
   function halt() {
     playing?.stop()

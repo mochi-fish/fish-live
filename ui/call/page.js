@@ -51,7 +51,7 @@ let working = false // 点过了，还没弄完
 let opening = 0 // 第几次开话筒：等权限的时候挂了、换了，先开的那个就不要了
 let left // 点挂断那一刻她说到哪儿
 let parting = false // 点过挂断，还没送到
-let hungAt = -Infinity // 上一次点挂断的时刻
+let clicked = -Infinity // 上一次点下去、或者电话断了的时刻
 const cue = names => { for (const name of names ?? []) model?.cue(name) }
 
 const player = window.createPlayer({
@@ -195,7 +195,6 @@ setInterval(draw, 500)
 
 /** 挂断。这边马上静下来，断着线也一样；正说着的那句先送去听写，好记下来 */
 async function hangup() {
-  hungAt = performance.now()
   left = player.at
   mic?.mute(true)
   player.halt()
@@ -212,7 +211,9 @@ async function hangup() {
 
 // 电话现在怎样，只听事件流的：这几样的答复可能比它晚到，内容是旧的
 $('go').onclick = async () => {
-  if (working || performance.now() - hungAt < 600) return // 双击「挂断」，第二下会落在「打电话」上
+  // 双击的第二下，或者她刚好先挂了：按钮已经换成别的意思，不算
+  if (working || performance.now() - clicked < 600) return
+  clicked = performance.now()
   working = true
   const fresh = state.phase === 'off' // 等话筒的时候电话挂了，不能又拨一通
   complain()
@@ -235,7 +236,7 @@ $('go').onclick = async () => {
     draw()
   }
 }
-$('end').onclick = () => quietly(hangup())
+$('end').onclick = () => { clicked = performance.now(); quietly(hangup()) }
 $('mute').onclick = () => { muted = !muted; mic?.mute(muted); draw() }
 $('mics').onchange = async () => {
   kept('localStorage', 'mic', $('mics').value)
@@ -251,6 +252,7 @@ function update(next) {
   state = next
   complain(next.error)
   if (next.phase === 'live' && before !== 'live') mic?.mute(muted)
+  if (next.phase === 'off' && before !== 'off') clicked = performance.now()
   if (next.phase === 'off' ? before !== 'off' : !next.mine) { player.halt(); deafen() }
   if (next.model && !asked) {
     asked = true
