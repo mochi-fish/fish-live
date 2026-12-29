@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { createCarry } from '../home.mjs'
 import { keyOf } from '../http.mjs'
 import { openSession } from '../session.mjs'
-import { clean, splitter, squash } from '../text.mjs'
+import { clean, frank, given, splitter, squash } from '../text.mjs'
 import { createVoice, reachable } from '../voice.mjs'
 import { createEars } from './ears.mjs'
 import { decide, echoes, heardOf, PACE, sizeOf, waitFor } from './talk.mjs'
@@ -17,6 +17,7 @@ const FRESH = 600_000 // 通话单这么久以内的接着用：多半是断了�
 const GRACE = 15_000 // 网页断了等这么久，刷新一下还能接着说
 const DUMB = 30_000 // 一句话开了头，这么久没有下文，就当没说
 const CLOCK_MS = 300_000 // 隔这么久再告诉她一次几点了
+const LEFT = '通话记录还没交给平时的她，过一会儿再交：'
 
 const stamp = at => new Date(at).toLocaleString('zh-CN', { year: 'numeric', month: 'long', day: 'numeric', weekday: 'long', hour: '2-digit', minute: '2-digit' })
 
@@ -27,9 +28,9 @@ const stamp = at => new Date(at).toLocaleString('zh-CN', { year: 'numeric', mont
 export function createCall(ctx, config, directory, { desk, look = { cues: [] }, busy = () => undefined, open = openSession, ears = createEars(config.ears), now = Date.now }) {
   if (!desk) throw new Error('打电话要先在配置里写 session，那是她平时的那条会话。')
   if (ctx.tools && typeof ctx.tools.setRoot !== 'function') throw new Error('这个 DSH 太旧，另开的会话关不掉别的插件的工具，打不了电话。升到 0.3 以上。')
-  const pace = { ...PACE, ...config.pace }
+  const pace = { ...PACE, ...given(config.pace) }
   // 合成比说话快，攒一点点就放；两次回复之间也不用隔开
-  const tts = { bufferMs: 250, ahead: 0, ...config.tts }
+  const tts = { bufferMs: 250, ahead: 0, ...given(config.tts) }
   mkdirSync(join(directory, 'calls'), { recursive: true, mode: 0o700 })
   const key = keyOf(join(directory, 'call-key'))
   const sheetFile = join(directory, 'sheet.json')
@@ -75,7 +76,7 @@ export function createCall(ctx, config, directory, { desk, look = { cues: [] }, 
         .then(save).finally(() => { writing = undefined }))
       return read().text
     } catch (err) {
-      if (!old) throw new Error('她没接：' + err.message, { cause: err })
+      if (!old) throw new Error('她没接：' + frank(err), { cause: err })
       record(mine, { type: 'note', text: '通话单没写成，用了上次的：' + err.message })
       return `${old.text}\n（这张是${stamp(old.at)}写的，后来的事上面没有。）`
     }
@@ -110,6 +111,7 @@ export function createCall(ctx, config, directory, { desk, look = { cues: [] }, 
   }
 
   async function ring(mine) {
+    desk.here() // 她换过会话了：别拿着旧的那条写的单子接通，记录也没处交
     const [sheet] = await Promise.all([sheetFor(mine), reachable(tts), ears.check()])
     if (call !== mine) return
     const last = tailOf(mine)
@@ -136,7 +138,8 @@ export function createCall(ctx, config, directory, { desk, look = { cues: [] }, 
         tell(mine, type, data)
       },
     })
-    mine.timer = setInterval(() => tick(mine), 250)
+    // 定时器里抛出去的错没人接，整个 DSH 都会跟着退
+    mine.timer = setInterval(() => { try { tick(mine) } catch (err) { hang(mine, '出错了，挂了：' + err.message) } }, 250)
     mine.nudges.push({ text: last ? AGAIN : HELLO })
     pump(mine)
   }
@@ -473,14 +476,16 @@ export function createCall(ctx, config, directory, { desk, look = { cues: [] }, 
 
   let later
   function again(ms) {
-    later = setTimeout(() => { handBack().catch(() => {}) }, ms)
+    later = setTimeout(() => { handBack().catch(() => {}).finally(status) }, ms)
     later.unref()
   }
   /** 把攒着的通话记录一份一份交回平时那条会话。交不成的过一会儿再交 */
   async function handBack() {
     clearTimeout(later)
-    for (const item of carry.list) {
+    for (const { id } of carry.list) {
       if (quitting) return
+      const item = carry.list.find(x => x.id === id)
+      if (!item) continue // 等上一份的时候，这份已经在别处交成了
       // 平时那条会话可能就在台上：下了播再交
       if (busy()) return again(60_000)
       if (waiting.has(item.id) || item.id === call?.id) continue
@@ -489,6 +494,10 @@ export function createCall(ctx, config, directory, { desk, look = { cues: [] }, 
       if (!text) { carry.drop(item.id); continue }
       // 打到一半崩了的没记多久，看最后一行是什么时候的
       const minutes = item.minutes ?? Math.round((Date.parse(entries.at(-1).at) - item.at) / 60_000)
+      try { desk.here() } catch (err) {
+        stuck = LEFT + err.message
+        return again(300_000)
+      }
       waiting.add(item.id)
       const done = () => {
         waiting.delete(item.id)
@@ -499,12 +508,19 @@ export function createCall(ctx, config, directory, { desk, look = { cues: [] }, 
       try {
         keep(item.id, { handed: true })
         await desk.think(carryText({ when: stamp(item.at), minutes, text, handed: item.handed }), {
-          ms: 600_000, late(ok) { if (ok) done(); else waiting.delete(item.id) },
+          ms: 600_000,
+          late(ok) {
+            if (ok) return done()
+            waiting.delete(item.id)
+            if (quitting) return
+            clearTimeout(later)
+            again(300_000)
+          },
         })
         done()
       } catch (err) {
         if (!err.expired) waiting.delete(item.id)
-        stuck = '通话记录还没交给平时的她，过一会儿再交：' + err.message
+        stuck = LEFT + frank(err)
         return again(300_000)
       }
     }

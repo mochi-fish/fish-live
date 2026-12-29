@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -401,6 +401,199 @@ test('没答成点了重试：是谁引起的照上一轮算；重启以前递�
   h.turn('s', 'sys-im-live-1-9-m') // 号已经不在这边的账上
   assert.ok(!h.allow('s', 'bash') && h.allow('s', 'im_send'))
   h.end('s')
+})
+
+test('DSH 崩了再开，上次递的还排着：照当时的限，不会放开', async t => {
+  fishHome(t)
+  const before = host('s')
+  const a = attach(before.ctx, { sessionId: 's', cues: [], on: quiet })
+  a.think('场记，里面有观众的话', { limited: true, ms: 50 }).catch(() => {})
+  a.think('主人打电话来了', { ms: 50 }).catch(() => {})
+  await a.say(7, '【游戏】…', { game: true })
+  await a.say(8, '【导播】开播了')
+  await until(() => before.sent.length === 4, '递进去')
+  const [recap, sheet, game, cue] = before.sent.map(([, m]) => m.source.rpcId)
+  // 另起一份，账上什么都没有
+  const h = host('s')
+  attach(h.ctx, { sessionId: 's', cues: [], on: quiet })
+  const allowed = (ids, name) => { h.turn('s', ...ids); const ok = h.allow('s', name); h.end('s'); return ok }
+  assert.deepEqual([[recap], [recap, sheet], [sheet, recap], [game], [sheet], [cue]].map(ids => allowed(ids, 'bash')), [false, false, false, false, true, true])
+  assert.ok(allowed([recap], 'her_recall') && allowed([recap], 'im_send'))
+  // 另一条会话里来问的，答案不能在台上念出来，也不能在那一轮里派活、下播
+  for (const id of [recap, sheet]) {
+    h.turn('s', id)
+    assert.match(await h.use('s', SAY, { text: '主人在电话里说的事' }), /没念出去.*另一条会话/)
+    assert.match(await h.use('s', DO, { goal: '砍树' }), /没去做.*另一条会话/)
+    assert.match(await h.use('s', END, { reason: '到点了' }), /没下播.*另一条会话/)
+    h.end('s')
+    // 没答成，主人点了重试，也一样
+    h.event('s', 'turn/start'); h.event('s', 'user/message', { source: { kind: 'retry', rpcId: 'desk-r' } }); h.event('s', 'step/start')
+    assert.match(await h.use('s', SAY, { text: '主人在电话里说的事' }), /没念出去.*另一条会话/)
+    h.end('s')
+  }
+})
+
+test('DSH 重开以后她住进新会话，旧的那条里排着的又跑起来：照样限；弹幕捎着游戏的按严的；点「重试」也认得', async t => {
+  const write = fishHome(t, { sessionId: 'a' })
+  const file = join(temp(t), 'rounds.json')
+  const open = () => { const h = host('a', 'b'); return { h, a: attach(h.ctx, { sessionId: FOLLOW, cues: [], on: quiet, file }) } }
+  const old = open()
+  old.a.think('场记，里面有观众的话', { limited: true, ms: 50 }).catch(() => {})
+  await old.a.say(7, '【游戏】…\n【直播间】…', { guest: true, game: true })
+  await until(() => old.h.sent.length, '递进去')
+  const recap = old.h.sent[0][1].source.rpcId
+  const both = old.h.prompts[0].requestId
+  const again = (h, id, kind = 'retry') => { h.event(id, 'turn/start'); h.event(id, 'user/message', { source: { kind, ...kind === 'retry' && { rpcId: 'desk-r' } } }); h.event(id, 'step/start') }
+  globalThis[Symbol.for('fish-ledger/bridge-gate')] = true // 装了桥的门：普通弹幕那轮放得多一点，捎着游戏的不放
+  t.after(() => { delete globalThis[Symbol.for('fish-ledger/bridge-gate')] })
+  const strict = (h, id, what) => { assert.ok(!h.allow(id, 'bash') && !h.allow(id, 'telegram') && h.allow(id, 'im_send'), what); h.end(id) }
+
+  const same = open().h // 还住在原来那条
+  same.turn('a', both); strict(same, 'a', '弹幕捎着游戏')
+
+  write({ sessionId: 'b', rotatedFrom: 'a' })
+  const { h, a } = open()
+  assert.equal(a.id, 'b')
+  h.turn('a', recap)
+  assert.ok(!h.allow('a', 'bash') && h.allow('a', 'her_recall'))
+  assert.ok(h.allow('b', 'bash')) // 只限那一条
+  h.end('a')
+  h.turn('a', 'desk-1'); assert.ok(h.allow('a', 'bash')); h.end('a') // 主人自己说的不受连累
+  h.turn('a', both); strict(h, 'a', '旧会话里的弹幕')
+
+  // 观众那轮没答成，又重开一次：重试、自己接着跑，都还是观众引起的
+  for (const kind of ['retry', 'session-auto-resume']) { const { h } = open(); again(h, 'a', kind); strict(h, 'a', kind) }
+  write({ sessionId: 'a' })
+  for (const kind of ['retry', 'session-auto-resume']) { const { h } = open(); again(h, 'a', kind); strict(h, 'a', kind) }
+  const last = open().h
+  last.turn('a', 'desk-2'); last.end('a')
+  const owner = open().h
+  again(owner, 'a'); assert.ok(owner.allow('a', 'bash')) // 上一轮是主人的，重试不限
+  owner.end('a')
+  // 主人用 /plan 起的那种没有编号，也算新的一轮，不受再上一轮连累；重试前面先来一条没编号的上下文，照样认得
+  for (const id of ['a', 'b']) {
+    owner.turn(id, both); strict(owner, id, '弹幕')
+    owner.turn(id, undefined); assert.ok(owner.allow(id, 'bash')); owner.end(id)
+    again(owner, id); assert.ok(owner.allow(id, 'bash'), '主人那轮重试 ' + id); owner.end(id)
+    owner.turn(id, both); strict(owner, id, '弹幕')
+    owner.event(id, 'turn/start')
+    owner.event(id, 'user/message', { source: { kind: 'time-context' } })
+    owner.event(id, 'user/message', { source: { kind: 'retry', rpcId: 'desk-r' } })
+    strict(owner, id, '重试')
+  }
+  // 崩了重开，先跑完了排着的别的，再接着跑崩的时候那一轮：照崩的时候那一轮算
+  for (const id of ['a', 'b']) {
+    const { h } = open() // 崩的时候在答弹幕，后面排着主人一句
+    h.turn(id, 'desk-3'); assert.ok(h.allow(id, 'bash')); h.end(id)
+    again(h, id, 'session-auto-resume'); strict(h, id, '接着答弹幕 ' + id)
+    h.turn(id, 'desk-4'); h.end(id)
+    const { h: next } = open() // 崩的时候在做主人的活，后面排着场记
+    next.turn(id, recap); assert.ok(!next.allow(id, 'bash')); next.end(id)
+    again(next, id, 'session-auto-resume')
+    assert.ok(next.allow(id, 'bash'), '接着做主人的活 ' + id)
+    if (id === 'a') assert.doesNotMatch(await next.use(id, SAY, { text: '活干完啦' }), /另一条会话里的你/)
+    next.end(id)
+    // 没崩，是 DSH 把那条会话收起来了，后来才接着跑：照收起来时在跑的那一轮算，不照上次崩的时候
+    const dispose = h => h.event(id, 'turn/end', { reason: { kind: 'aborted', reason: { kind: 'disposed' } } })
+    next.turn(id, both); dispose(next)
+    next.turn(id, 'desk-5'); next.end(id)
+    again(next, id, 'session-auto-resume'); strict(next, id, '收起来时在答弹幕 ' + id)
+    next.turn(id, 'desk-6'); dispose(next)
+    again(next, id, 'session-auto-resume'); assert.ok(next.allow(id, 'bash'), '收起来时在做主人的活 ' + id); next.end(id)
+  }
+  // 写到一半出了岔子，原来那份还在
+  const { h: crash } = open()
+  crash.turn('a', both); crash.end('a')
+  const saved = readFileSync(file, 'utf8')
+  assert.match(saved, /"guest":true/)
+  mkdirSync(file + '.tmp')
+  crash.turn('a', 'desk-7'); crash.end('a')
+  assert.equal(readFileSync(file, 'utf8'), saved)
+  writeFileSync(file, '{')
+  assert.doesNotThrow(open)
+})
+
+test('播着时递的那句丢了、一开头就出错：告诉导演接着走，说得出为什么', async t => {
+  fishHome(t)
+  const h = host()
+  const agent = h.add('s')
+  const queue = []
+  agent.inbox = { nextTurn: queue, nextStep: [] }
+  agent.followup = m => queue.push(m)
+  const ended = []
+  const a = attach(h.ctx, { sessionId: 's', cues: [], on: { ...quiet, end: (...x) => ended.push(x) }, idle: () => false })
+  t.after(() => a.close())
+  await a.say(1, '【导播】开播了')
+  queue.shift() // 她闲着，主人在排队那里删掉：没有别的动静，也要发现
+  await until(() => ended.length, '发现丢了')
+  assert.deepEqual(ended, [[1, 'lost']])
+  // 主人点了停：排着的停在那儿不动，导演先走；后来又轮到它，照样念得出去
+  await a.say(5, '【导播】聊聊天气')
+  h.turn('s', 'desk'); h.event('s', 'turn/end', { reason: { kind: 'aborted' } })
+  assert.deepEqual(ended.splice(1), [[5, 'aborted']])
+  h.turn('s', queue[0].source.rpcId); queue.shift(); h.end('s')
+  assert.deepEqual(ended.splice(1), [[5, 'completed']])
+  // 会话选的模型没了：话还没到她眼前，这一轮就完了
+  const reason = { kind: 'error', error: { message: '没有 mock 这个模型：http://203.0.113.5:8000/v1 回了 404' } }
+  await a.say(2, '【导播】冷场了')
+  const asked = a.think('写张单子')
+  asked.catch(() => {})
+  await until(() => queue.length === 2, '递进去')
+  h.event('s', 'turn/start'); queue.length = 0; h.event('s', 'turn/end', { reason })
+  assert.deepEqual(ended[1], [2, '没有 mock 这个模型：某个地址 回了 404'])
+  // 原文只给主人看：递给她的那句里没有，她在播，会念出去
+  await assert.rejects(asked, err => err.message === '没答完：error' && /没有 mock 这个模型/.test(err.detail))
+  // 主人那一轮出了错，排在后面的也停住了
+  await a.say(3, '【导播】聊聊天气')
+  h.turn('s', 'desk'); h.event('s', 'turn/end', { reason })
+  assert.deepEqual([ended.length, ended[2][0], queue.length], [3, 3, 1])
+})
+
+test('递进去了却再也轮不到的（排着时被删了、会话收起来了）：马上说，不再占着，换会话照样跟过去', async t => {
+  const write = fishHome(t, { sessionId: 'a' })
+  const h = host('b')
+  const agent = h.add('a')
+  const queue = []
+  agent.inbox = { nextTurn: queue, nextStep: [] }
+  agent.followup = m => queue.push(m)
+  h.listed = ['a', 'b']
+  const a = attach(h.ctx, { sessionId: FOLLOW, cues: [], on: quiet })
+  const lost = async (what, take) => {
+    const asked = a.think('写张单子', { ms: 3000 })
+    asked.catch(() => {})
+    await until(() => queue.length, '递进去')
+    h.turn('b', 'desk'); h.end('b') // 还排着：接着等
+    assert.equal(await Promise.race([asked.catch(() => '不等了'), delay(20, '还在等')]), '还在等', what)
+    take()
+    await assert.rejects(asked, /没递到她眼前.*收起来了/, what)
+  }
+  await lost('收起来了', () => { h.event('a', 'turn/start'); queue.shift(); h.event('a', 'turn/end', { reason: { kind: 'blocked' } }) })
+  await lost('被删了', () => { queue.shift(); h.turn('b', 'desk'); h.end('b') })
+  // 等过头以后才被删的，也告诉一声，换会话不受影响
+  let late
+  await assert.rejects(a.think('写张单子', { ms: 20, late: ok => { late = ok } }), /等太久了/)
+  write({ sessionId: 'b' })
+  await assert.rejects(a.check(), /刚换了一条新会话.*继续发送队列/)
+  assert.throws(() => a.here(), /刚换了一条新会话/)
+  h.event('b', 'turn/start') // 旧的那条空了，她正在新的那条里答：不叫人去旧的那条里找
+  queue.shift()
+  assert.throws(() => a.here(), /正在那边答话。等她答完就好/)
+  h.end('b')
+  await a.check()
+  assert.deepEqual([a.id, late], ['b', false])
+  // 正答着的不算：刚从队里拿走，还没到她眼前
+  write({ sessionId: 'a' })
+  h.turn('b', 'desk'); h.end('b')
+  assert.equal(a.id, 'a')
+  const asked = a.think('写张单子')
+  await until(() => queue.length, '递进去')
+  const [m] = queue
+  h.event('a', 'turn/start'); queue.shift()
+  h.turn('b', 'desk'); h.end('b')
+  h.event('a', 'user/message', m)
+  h.event('a', 'assistant/message', { message: { content: [{ type: 'text', text: '写好了' }] } })
+  h.end('a')
+  assert.equal(await asked, '写好了')
 })
 
 test('翻记忆的那几轮：recall 里写的也放，只认全名，能跑命令、上网的写了也不放', async t => {

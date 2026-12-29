@@ -6,7 +6,8 @@ import { callHandler } from './call/web.mjs'
 import { brokenHandler, panelHandler, relayHandler, serve, stageHandler } from './web.mjs'
 import { sealOld } from './session.mjs'
 import { createServices } from './services.mjs'
-import { createShow, DEFAULTS } from './show.mjs'
+import { createShow, ttsOf } from './show.mjs'
+import { given } from './text.mjs'
 
 export const name = 'fish-live'
 
@@ -69,7 +70,7 @@ export function apply(ctx, config) {
     if (config?.call) {
       const { desk, cues, look } = show
       try {
-        call = createCall(inner, { ...config.call, tts: { ...config.tts ?? DEFAULTS.tts, ...config.call.tts } }, join(home, 'fish-call'), {
+        call = createCall(inner, { ...config.call, tts: { ...ttsOf(config.tts), ...given(config.call.tts) } }, join(home, 'fish-call'), {
           desk, look: { cues, info: look }, busy: () => show.phase === 'off' ? undefined : '正在直播，下播了再打。',
         })
         inner.effect(() => () => call.close(), 'fish-call')

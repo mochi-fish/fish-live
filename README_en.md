@@ -40,7 +40,7 @@
 🌊 **[Paired sessionless companion architecture: `mochi-fish/fish-sessionless`](https://github.com/mochi-fish/fish-sessionless)** — How group chats and visitors are kept apart, and how tools are allowed according to who is speaking.
 
 > [!NOTE]
-> **Where it works.** DSH `0.2.1-rc.4`, or from `0.2.2-rc.5` up to but not including `0.5`. Streaming from a separate session and playing games need `0.3` or later. **Tried**: a real broadcast, real chat, real games of Minecraft and RimWorld, with automatic checks on Linux and Windows. **Not tried**: macOS, and the items under [Not done, not tried](#-not-done-not-tried). Configuration and file formats may still change, so read the release notes before upgrading. The npm release may be older than `main`. The detailed documents under `docs/` and the console itself are in Chinese.
+> **Where it works.** DSH `0.2.1-rc.4`, or from `0.2.2-rc.5` up to but not including `0.5`. Streaming from a separate session, playing games and calling her need `0.3` or later. **Tried**: a real broadcast, real chat, real games of Minecraft and RimWorld, with automatic checks on Linux and Windows. **Not tried**: macOS, and the items under [Not done, not tried](#-not-done-not-tried). Configuration and file formats may still change, so read the release notes before upgrading. The npm release may be older than `main`. The detailed documents under `docs/` and the console itself are in Chinese.
 
 <p align="center">
   <img src="docs/assets/architecture.svg" alt="How a chat message becomes speech in fish-live: chat sources, director, live session, voice queue and stage page (labels in Chinese)" width="100%">
@@ -109,7 +109,7 @@ dsh plugin --profile <your-profile> add @mochi-fish/fish-live
 The desktop app's profile is `desktop`: install from the plugin page in DSH, or with the command line that comes with the app. For a DSH installed from npm it is usually `web`. Use a profile that has the web interface, and put every plugin into the same one, because plugins in different profiles cannot see each other. To install from a clone, use the path of the repository folder instead of the package name.
 
 > [!WARNING]
-> With `session` set, version 0.1.2 on npm **streams from her everyday session by default**, which cannot keep private chats off the stream. That is the opposite of what is described below. If you use it, add `apart: true` (needs DSH 0.3 or later), or choose 「另开一条会话播」 (a separate session) when starting. `session: fish-home` and `recall` need 0.1.3 or later.
+> With `session` set, version 0.1.2 on npm **streams from her everyday session by default**, which cannot keep private chats off the stream. That is the opposite of what is described below. If you use it, add `apart: true` (needs DSH 0.3 or later), or choose 「另开一条会话播」 (a separate session) when starting. `session: fish-home` and `recall` need 0.1.3 or later. Calling her is not in 0.1.3 yet either, so install from the repository for that.
 
 **2. Rehearse first.** It works with no configuration: the voice is a series of beeps that needs no GPU, and you send the chat yourself. See step 3 first in two cases. A browser cannot log in to the DSH desktop app, so set `port` there. DSH 0.2 cannot seal a separate session, so set `session` there, and she then streams from her everyday session.
 
@@ -167,7 +167,7 @@ You download both mods yourself. None of their code is included here.
 
 ## 📞 Calling Her
 
-When she is not streaming, you can have a one-to-one voice call with her in the browser. You talk, she answers in her own voice, and you can interrupt at any time: she stops at once and listens. The words come from her own everyday model and the voice is the one used on stream. Your speech is transcribed on your own machine, never sent elsewhere, and no recording is kept.
+When she is not streaming, you can have a one-to-one voice call with her in the browser. You talk, she answers in her own voice, and you can interrupt at any time: she stops at once and listens. The words come from whatever model is currently DSH's default, and the voice is the one used on stream. Your speech is transcribed on your own machine, never sent elsewhere, and no recording is kept.
 
 Set `session`, `port` and `call: {}`, [install the transcriber](docs/call.md#装听写) once, and a 「打电话」 (call) button appears at the top right of 「大肥鱼 → 直播」 in the DSH sidebar. Please wear headphones. A separate session takes the call and hands the notes back to her everyday session afterwards. Calls are stored apart from streams and never reach the stage page. See **[Calling her (ZH)](docs/call.md)**.
 

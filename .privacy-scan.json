@@ -7,6 +7,7 @@
   ],
   "allow": [
     { "path": "<commit * author>", "rule": "email", "reason": "维护者决定不查提交邮箱（2026-12-25）。名字和提交说明照查。" },
-    { "path": "<commit * committer>", "rule": "email", "reason": "同上" }
+    { "path": "<commit * committer>", "rule": "email", "reason": "同上" },
+    { "path": "test/room.test.mjs", "rule": "private-ip", "reason": "只为 a6ac9d6 这个提交里写过的一个编出来的内网地址，后来换成了文档专用的网段。推上去的历史不改写，所以放在这里。" }
   ]
 }

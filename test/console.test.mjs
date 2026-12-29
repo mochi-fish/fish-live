@@ -62,6 +62,9 @@ test('后台记录：只记我们递话的那几轮，主人的私聊一个字�
   // 主人的那一轮里后来才混进弹幕，也不记
   event('turn/start'); from('desk-3'); from('sys-im-live-1-2-m'); answer('私事'); event('turn/end', { reason: { kind: 'completed' } })
   assert.equal(got.length, 2)
+  // 游戏里来的那几轮，号里多一个 g
+  event('turn/start'); from('sys-proactive-live-1-g12'); event('step/start'); answer(); event('turn/end', { reason: { kind: 'completed' } })
+  assert.equal(got.length, 3)
 })
 
 test('后台记录：游戏那面连递的话一起记，没答完也记', () => {

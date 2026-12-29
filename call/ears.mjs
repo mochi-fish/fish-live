@@ -2,6 +2,7 @@
 
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { given } from '../text.mjs'
 
 export const EARS = { url: 'http://127.0.0.1:17870/', ms: 10_000 }
 /**
@@ -19,7 +20,7 @@ const SETUP = fileURLToPath(new URL('../ears-setup.mjs', import.meta.url))
 const NOISE = /^[\p{P}\p{S}\s]*$/u
 
 export function createEars(config) {
-  const { url, ms } = { ...EARS, ...config }
+  const { url, ms } = { ...EARS, ...given(config) }
   if (!/^http:\/\/(?:127\.0\.0\.1|localhost|\[::1\])[:/]/.test(url)) throw new Error('call.ears.url 只能是本机的地址，主人的声音不送到外面。')
   return {
     /** 接通前看一眼在不在 */
