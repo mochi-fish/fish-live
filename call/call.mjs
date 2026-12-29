@@ -6,8 +6,8 @@ import { openSession } from '../session.mjs'
 import { clean, frank, given, splitter, squash } from '../text.mjs'
 import { createVoice, reachable } from '../voice.mjs'
 import { createEars } from './ears.mjs'
-import { decide, echoes, heardOf, PACE, sizeOf, waitFor } from './talk.mjs'
-import { AGAIN, answerText, ASK, askText, carryText, CLOCK, cutNote, FALSE, HANG, HELLO, idleText, LOST, noAnswer, QUIETED, recapText, recordOf, scriptOf, sheetText, SHORT, STAY, systemOf, TOO_LONG, UNHEARD } from './words.mjs'
+import { BREATH, decide, echoes, heardOf, murmurs, PACE, sizeOf, waitFor } from './talk.mjs'
+import { AGAIN, answerText, ASIDE, ASK, askText, carryText, CLOCK, cutNote, FALSE, HANG, HELLO, idleText, LOST, noAnswer, QUIETED, recapText, recordOf, scriptOf, sheetText, SHORT, STAY, systemOf, TOO_LONG, UNHEARD } from './words.mjs'
 
 // 打电话。主人在网页上对着话筒说，听写成字递给她，她写的字边写边念出来，主人随时能插嘴。
 // 接电话的是一条单独的会话：平时那条大会话先写一张通话单带过去，挂了以后把记录交回去。
@@ -271,7 +271,10 @@ export function createCall(ctx, config, directory, { desk, look = { cues: [] }, 
     const over = leftOf(mine, at) > pace.nearMs
     // 正在念，或者一次回复念到两句之间，才算她出着声；光在想、第一句还没合成好的不算
     const loud = mine.voice.current !== undefined || over && mine.line?.turn === mine.turn
-    mine.heard = { n, at: now(), over, loud, before: '', text: '', ms: 0, jobs: Promise.resolve(), cut: false }
+    // 这时她正念到哪儿：太短的字要靠这个分是主人说的，还是她自己的声音
+    const { current } = mine.voice.left()
+    const spot = current && at?.id === current.id ? { from: at.ms, total: current.ms } : undefined
+    mine.heard = { n, at: now(), spot, over, loud, before: '', text: '', ms: 0, jobs: Promise.resolve(), cut: false }
     mine.voice.hold(true)
   }
   /**
@@ -305,7 +308,10 @@ export function createCall(ctx, config, directory, { desk, look = { cues: [] }, 
   }
   const wordsOf = u => clean((u.before + u.text).replace(/[【】]/g, ''), 2000)
   /** 是她自己的声音又进了话筒。只和正在放的那句比：更早的早放完了，主人用她问句里的字答话很平常 */
-  const echoed = (mine, u, text) => u.loud && echoes(text, mine.entries.filter(e => e.type === 'say').slice(-1).map(e => e.text))
+  const echoed = (mine, u, text) => {
+    const line = mine.entries.findLast(e => e.type === 'say')?.text
+    return u.loud && line !== undefined && (echoes(text, [line]) || u.spot !== undefined && murmurs(text, line, { ...u.spot, to: u.spot.from + u.ms }))
+  }
 
   /** 主人说了一句。头一句就先记下这通要交回去：中途崩了，下次起来也能补交 */
   function took(mine, said) {
@@ -327,10 +333,11 @@ export function createCall(ctx, config, directory, { desk, look = { cues: [] }, 
     const text = wordsOf(u)
     const over = u.cut || u.over && leftOf(mine, at) > pace.nearMs
     let what = decide(text, { ms: u.ms, over, loud: u.loud, leaving: mine.leaving, pace })
-    // 「嗯嗯」这种含糊的短声常被听成别的字，所以她出着声时，太短的不打断她
-    if (what === 'short') what = sizeOf(text) > 1 && u.ms >= pace.cutMs ? 'talk' : 'ack'
+    // 「嗯嗯」这种含糊的短声常被听成别的字，所以她出着声时，太短又拿不准的不打断她。可也不能丢，等她念完再告诉她
+    const aside = what === 'short' && !(sizeOf(text) > 1 && u.ms >= pace.cutMs)
+    if (what === 'short') what = aside ? 'ack' : 'talk'
     if (u.cut && what === 'ack') what = 'talk' // 她已经停下了，那就当是说给她听的
-    if (what === 'talk' && u.over && !u.cut && echoed(mine, u, text)) what = 'none'
+    if ((what === 'talk' || aside) && u.over && !u.cut && echoed(mine, u, text)) what = 'none'
     if (what === 'talk' || what === 'stop') {
       answered(mine)
       took(mine, { text, ms: u.ms, earsMs: u.earsMs }) // earsMs：最后一次听写花了多久
@@ -341,9 +348,16 @@ export function createCall(ctx, config, directory, { desk, look = { cues: [] }, 
       if (mine.hush) mine.notes.push(QUIETED(text))
       else mine.texts.push(text)
     } else if (what === 'ack') {
-      record(mine, { type: 'ack', text })
       // 她这次回复里已经问过话了，这声多半是在答她：等她念完再递
-      if (mine.entries.some(e => e.type === 'say' && e.turn === mine.line?.turn && /[？?]\s*$/.test(e.text))) mine.nod = (mine.nod ?? '') + text
+      const asked = mine.entries.some(e => e.type === 'say' && e.turn === mine.line?.turn && /[？?]\s*$/.test(e.text))
+      if (aside && (!asked || mine.leaving) && !BREATH.test(squash(text))) {
+        took(mine, { text, ms: u.ms, earsMs: u.earsMs })
+        mine.nudges.push({ text: ASIDE(text), keep: true })
+        stay(mine)
+      } else {
+        record(mine, { type: 'ack', text })
+        if (asked) mine.nod = (mine.nod ?? '') + text
+      }
     }
     if (u.cut && what === 'none') mine.nudges.push({ text: FALSE })
     quiet(mine)

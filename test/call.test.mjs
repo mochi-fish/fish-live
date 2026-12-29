@@ -205,7 +205,7 @@ test('还没说完她就开始想了：作废，两句并着递', async t => {
   assert.match(w.said[3], /明天吃什么好呢\n还有后天的$/)
 })
 
-test('咳一声、杂音：不打断，也不递', async t => {
+test('咳一声、杂音：不打断，也不递；听不准的短声，等她念完再告诉她', async t => {
   const w = build(t)
   await w.dial('喂，主人你终于来了。我等了你好久好久了。')
   const line = await w.line('喂，主人你终于来了。')
@@ -220,6 +220,10 @@ test('咳一声、杂音：不打断，也不递', async t => {
   assert.equal(w.said.length, 1)
   w.played()
   await w.line('我等了你好久好久了。')
+  assert.equal(w.said.length, 1)
+  w.played()
+  await until(() => w.said.length === 2, '念完再递')
+  assert.match(w.said[1], /^【通话】[^\n]*没听准：「你点呢。」[^\n]*$/)
 })
 
 test('听到一半像是插话，听完发现是杂音：已经让她停了，请她接着说', async t => {
@@ -281,8 +285,74 @@ test('她问完又接着说别的，主人这时短短答了一声：等她念�
   w.played()
   await w.line('它想去看看外面的世界，你要不要一起去？')
   w.played()
-  await delay(300)
+  await until(() => w.said.length === 3, '拿不准的也递，说明白是她说话时插的')
+  assert.match(w.said[2], /^【通话】[^\n]*「你点呢。」[^\n]*$/)
+})
+
+// 她说话时会冒出来的话。stop：再短也停下来听；reach：至少念完了要听到；calm：别打扰她，也不用递
+const HEARD = {
+  stop: '什么？ 什么 为什么？ 谁？ 哪个？ 几点？ 啥意思？ 怎么了？ 多少？ 贵吗？ 你呢？ 听不清。 没听清。 没听见。 听不懂。 再说一遍。 大声点。 小声点。 慢点。 太快了。 断了。 没声音了。 等会儿。 等我一下。 停一下。 别唱了。 不对。 不是。 错了。 说错了。 不要。 不想听。 才不是。 够了。 换一个。 烦死了。 好疼。 难受。 喂？ 在吗？ 听我说。 What? Why? Sorry? No.',
+  reach: '三点。 3点。 明天。 两个。 妈妈来了。 门铃响了。 我到了。 水开了。 没电了。 没带。 在北京。 左边。 周三。 我饿了。 好累。 想你了。 气死了。 吓死我了。 我害怕。 无聊。 小鱼。 宝宝。 你好。 没有啊。 我去开门。 猫吐了。',
+  calm: '嗯。 嗯嗯。 嗯哼。 哦哦。 啊。 对对对。 是啊。 好的。 好嘞。 可以可以。 没错。 确实。 也是。 那倒是。 就是说啊。 可不是嘛。 有道理。 说得也是。 我也觉得。 没问题。 懂了。 知道了。 了解。 这样啊。 原来如此。 怪不得。 我就说嘛。 真的吗？ 真的假的？ 是吗？ 不会吧。 天哪。 我的天。 哇塞。 好家伙。 太厉害了。 真棒。 不错不错。 太好了。 好有意思。 笑死我了。 好可爱。 真不容易。 哈哈。 哈哈哈哈哈。 嘿嘿。 噗哈哈。 然后呢？ 那后来呢？ 你继续。 接着说。 我听着呢。 Yeah. Okay. Really? Wow. Haha.',
+}
+test('她在讲故事，主人插一句短的：问的、嫌的马上停，别的也不丢，应声不打扰。快慢三种语速', async t => {
+  const wrong = []
+  const one = async (kind, text, rate) => {
+    const w = build(t)
+    await w.dial()
+    w.played()
+    await w.talk('讲个故事')
+    w.reply('从前海里住着一条很大很大的鱼。它每天都在睡觉。')
+    await until(() => w.lines.length === 2, '开讲')
+    const chars = [...text.replace(/[^\p{L}\d]/gu, '')]
+    const ms = (/[a-z]/i.test(text) ? 1.5 : chars.length) * rate
+    const at = { id: w.lines[1].id, ms: 1500 }
+    w.call.begin('a', 100, at)
+    // 说到 0.7 秒，网页会先送一截来听
+    if (ms > 700) await w.call.listen('a', 100, Buffer.from(chars.slice(0, Math.floor(700 / rate)).join('')), { ms: 700, at })
+    await w.call.listen('a', 100, Buffer.from(text), { ms, at })
+    const { what } = await w.call.finish('a', 100, at, ms)
+    const stopped = w.heard('stop').length > 0
+    if (!stopped) for (const n of [2, 3]) { await until(() => w.lines.length === n, '下一句'); w.played() }
+    // 光叫停的，等主人再开口才告诉她
+    const told = what === 'stop' || w.said.slice(2).join('').includes(text)
+    await w.call.close()
+    if (kind === 'stop' ? !stopped || !told : kind === 'reach' ? !told : stopped || told) wrong.push(`${kind} ${text} ${rate}`)
+  }
+  for (const rate of [150, 200, 250]) await Promise.all(Object.entries(HEARD).flatMap(([kind, all]) => all.split(' ').map(text => one(kind, text, rate))))
+  assert.deepEqual(wrong, [])
+})
+
+test('她还在往下写的时候插了几句短的：不停，写完念完一起递，也进记录', async t => {
+  const w = build(t)
+  await w.dial()
+  w.played()
+  await w.talk('讲个故事')
+  w.say('从前海里住着一条很大很大的鱼，它每天都在睡觉。有一天')
+  const line = await w.line('从前海里住着一条很大很大的鱼，它每天都在睡觉。')
+  for (const text of ['水开了。', '三点。']) await w.talk(text, { at: { id: line.id, ms: 900 }, ms: 500 })
+  assert.equal(w.heard('stop').length, 0)
+  assert.equal(w.heard('go').length, 2) // 声音放回原来那么大
+  w.reply('它醒过来了。')
+  w.played()
+  await w.line('有一天它醒过来了。')
   assert.equal(w.said.length, 2)
+  w.played()
+  await until(() => w.said.length === 3, '念完再递')
+  assert.match(w.said[2], /「水开了。」[^\n]*\n【通话】[^\n]*「三点。」/)
+  assert.deepEqual(w.entries().filter(e => e.type === 'heard').map(e => e.text), ['讲个故事', '水开了。', '三点。'])
+})
+
+test('她正念到「什么」，话筒收进来一声「什么」：是她自己的；别的时候说的才是主人问她', async t => {
+  const w = build(t)
+  await w.dial('你猜它给自己起了一个什么名字呀。它想了整整一个晚上才想好的呢。')
+  const line = await w.line('你猜它给自己起了一个什么名字呀。')
+  for (const ms of [500, 750]) assert.deepEqual(await w.talk('什么。', { at: { id: line.id, ms: 2100 }, ms }), { what: 'none' })
+  assert.deepEqual(await w.talk('一个。', { at: { id: line.id, ms: 1700 }, ms: 400 }), { what: 'none' })
+  assert.equal(w.heard('stop').length, 0)
+  assert.deepEqual(await w.talk('什么？', { at: { id: line.id, ms: 300 }, ms: 400 }), { what: 'talk' })
+  assert.equal(w.heard('stop').length, 1)
+  assert.match(w.said[1], /\n什么？$/)
 })
 
 test('答案和主人应的那声一起到：都递给她', async t => {
@@ -411,6 +481,27 @@ test('互相道别：主人也说「拜拜」，她照样念完就挂', async t 
   assert.equal(w.said.length, 2)
   w.played()
   await until(() => w.call.phase === 'off', '挂了')
+})
+
+test('她正道别，主人插了一句短的：念完先不挂，告诉她；「爱你」也是道别', async t => {
+  const w = build(t)
+  await w.dial()
+  w.played()
+  const bye = async () => { w.use(HANG, { say: '好，拜拜主人，早点睡哦。' }); w.end(); return w.line('好，拜拜主人，早点睡哦。') }
+  await w.talk('先这样，拜拜')
+  let line = await bye()
+  await w.talk('钥匙呢。', { at: { id: line.id, ms: 300 }, ms: 500 })
+  assert.equal(w.heard('stop').length, 0)
+  w.played()
+  await until(() => w.said.length === 3, '告诉她')
+  assert.match(w.said[2], /电话还没挂[\s\S]*「钥匙呢。」/)
+  await delay(300)
+  assert.equal(w.call.phase, 'live')
+  line = await bye()
+  await w.talk('爱你。', { at: { id: line.id, ms: 300 }, ms: 400 })
+  w.played()
+  await until(() => w.call.phase === 'off', '挂了')
+  assert.equal(w.said.length, 3)
 })
 
 test('道别写在挂电话的那一句里：前面说过别的也照念；说过一样的不念两遍', async t => {
