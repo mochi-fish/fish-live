@@ -13,8 +13,12 @@ test('她在说的时候：应声不打断，叫停马上停，正事够长才�
   assert.equal(over('那明天要下雨', 400), 'short') // 才说了 0.4 秒
   // 问她、没听清、叫她：再短也不用等够
   for (const t of ['什么？', '什么', '谁啊', '为啥', '你呢？', '明天去吗', '没听清', '慢点', '大声点', '好疼', '喂', '不想听', 'What?', 'No.']) assert.equal(over(t, 300), 'talk', t)
-  for (const t of ['真的假的？', '是吗？', '不会吧', '不是吧', '那后来呢？', '太厉害了', '原来是这样啊', '我也觉得', '你继续说', '可不是嘛', 'Oh really?']) assert.equal(over(t, 1200), 'ack', t)
+  for (const t of ['真的假的？', '是吗？', '不会吧', '不是吧', '那后来呢？', '太厉害了', '原来是这样啊', '我也觉得', '你继续说', '可不是嘛', 'Oh really?', '你别停呀', '好的'.repeat(9)]) assert.equal(over(t, 1200), 'ack', t)
   for (const t of ['可不可以', '那是真的吗']) assert.equal(over(t), 'talk', t)
+  // 先「哎」一声再说的，看后面的
+  for (const t of ['哎等等', '啊，别说了', '那个，停一下']) assert.equal(over(t, 400), 'stop', t)
+  for (const t of ['啊不是', '嗯，不对', '哎你听我说', '对不对', '几个']) assert.equal(over(t, 400), 'talk', t)
+  assert.equal(decide('嗯，等一下。'), 'talk') // 她问完了，这是在答她
   assert.equal(over('。'), 'none')
 })
 
