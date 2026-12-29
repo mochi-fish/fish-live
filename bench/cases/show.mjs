@@ -45,21 +45,23 @@ export async function run(mode) {
   const { counted, missing } = await part(flood(1, floodSeconds, 100), floodSeconds, { 'danmaku.paid': ['sc', 'guard'], 'danmaku.gift': ['gift'], 'danmaku.asked': ['ask'] }, { perSecond: 100, seconds: floodSeconds })
   await part(drowned(2, drownSeconds, 'chat', 5), drownSeconds, { 'danmaku.over_spam': ['ask'] }, { perSecond: 5, seconds: drownSeconds })
   await part(drowned(3, drownSeconds, 'mc', 5), drownSeconds, { 'danmaku.over_game': ['ask'] }, { perSecond: 5, seconds: drownSeconds })
-  results.push({ id: 'danmaku.counted', value: 100 - Math.abs(missing - counted) / missing * 100, n: missing, params: { perSecond: 100, seconds: floodSeconds } })
+  results.push({ id: 'danmaku.counted', value: 100 - Math.abs(missing - counted) / Math.max(missing, 1) * 100, n: missing, params: { perSecond: 100, seconds: floodSeconds } })
 
   const params = { minutes }
   const events = evening(4, minutes)
   let empty
   const { show, host, waits, close } = await simulate(events, { minutes, before() { empty = heap() } })
   const bytes = Buffer.byteLength(JSON.stringify(show.state()))
-  for (const agent of host.agents.values()) agent.history = [] // 会话是 DSH 存的，不算在插件头上
-  events.length = 0
+  const waited = [...waits.values()].map(ms => ms / 1000)
+  // 会话是 DSH 存的，对账的是评测自己的，都不算在插件头上。编的弹幕开播前就在，量完才放手，两头抵掉
+  for (const agent of host.agents.values()) agent.history = []
+  waits.clear()
   const grown = heap() - empty
   await close()
   results.push(
-    { id: 'danmaku.wait', samples: [...waits.values()].map(ms => ms / 1000), params },
+    { id: 'danmaku.wait', samples: waited, params },
     { id: 'long.check', samples: host.checks.slice(-50), params },
-    { id: 'long.heap', value: grown, params },
+    { id: 'long.heap', value: grown, n: events.length, params },
     { id: 'long.state_size', value: bytes / 1024, params },
   )
   return results

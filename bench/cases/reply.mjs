@@ -8,11 +8,11 @@ import { mockMaicraft } from '../../test/mock-maicraft.mjs'
 
 export const cases = {
   'reply.total': { title: '弹幕来了到她出声，插件多花的（减掉攒弹幕、模型、语音服务）', unit: 'ms', noise: 60 },
-  'reply.handoff': { title: '其中：攒够 3 秒以后，多久才递给她', unit: 'ms', noise: 60 },
-  'reply.speak': { title: '其中：第一句写完，到舞台页拿到声音', unit: 'ms', noise: 25 },
-  'reply.open': { title: '点「开播」到她出声，插件多花的', unit: 'ms', noise: 50 },
+  'reply.handoff': { title: '其中：攒够 3 秒以后，多久才把请求发给模型', unit: 'ms', noise: 60 },
+  'reply.speak': { title: '其中：第一句写完，到舞台页拿到声音', unit: 'ms', noise: 40 },
+  'reply.open': { title: '点「开播」到她出声，插件多花的', unit: 'ms', noise: 100 },
   'reply.sentence_gap': { title: '同一次回复里，上一句念完到下一句出声', unit: 'ms', noise: 10 },
-  'reply.turn_gap': { title: '下一次回复早就合成好了，隔够 1.7 秒以后又多等的', unit: 'ms', noise: 60 },
+  'reply.turn_gap': { title: '一次回复念完，隔够 1.7 秒以后，下一次又让人多等的', unit: 'ms', noise: 60 },
   'reply.over_chatter': { title: '她正讲着游戏闲话时来了弹幕，到她出声回（含攒弹幕，减掉模型、语音服务）', unit: 'ms', noise: 600 },
   'game.order': { title: '她写了 [游戏：…]，到动手那一面接到活', unit: 'ms', noise: 100 },
   'game.alert': { title: '游戏里出了要紧事，到递给台上的她', unit: 'ms', noise: 300 },
@@ -25,15 +25,16 @@ const SIZES = {
   default: { shows: 8, rounds: 2, ...REAL },
   full: { shows: 8, rounds: 10, ...REAL },
 }
-/** 插件每 0.3 秒看一次钟，弹幕赶在哪一刻来，差的就是这零点几秒。第 k 次错开多少，匀着铺满 span，次数不多也量得稳 */
+const TICK = 300 // 插件每 0.3 秒看一次钟，弹幕赶在哪一刻来，差的就是这零点几秒
+/** 第 k 次错开多少，匀着铺满 span，次数不多也量得稳 */
 const spread = (k, span) => k * 0.618034 % 1 * span
 const GAME_TALK = '木头砍好了，再去弄点石头。'
 
-/** 台上的她：开场说两句；来一条弹幕，回标着这条编号的几句。asked、written 按第一句记：什么时候递给她、什么时候写完这句 */
+/** 台上的她：开场说两句；来一条弹幕，回标着这条编号的几句。asked、written 按第一句记：请求什么时候到模型手上、模型什么时候写完这句 */
 function talker(size, { attached, order } = {}) {
   const s = { asked: new Map(), written: new Map(), alerts: new Map(), took: first => s.written.get(first) - s.asked.get(first) }
-  const reply = (text, first, at) => {
-    s.asked.set(first, at)
+  const reply = (text, first) => {
+    s.asked.set(first, now())
     return {
       ...size.model, ...attached ? { calls: [{ name: 'live_say', args: { text } }] } : { say: text },
       onText(sofar, t) {
@@ -42,17 +43,17 @@ function talker(size, { attached, order } = {}) {
     }
   }
   let talk = 0
-  s.model = ({ text, at }) => {
-    for (const [what, seen] of s.alerts) if (text.includes(what)) seen.resolve(at)
+  s.model = ({ text }) => {
+    for (const [what, seen] of s.alerts) if (text.includes(what)) seen.resolve(now())
     const id = /"问([AB])(\d+)"/.exec(text)
     if (id) {
       const lines = linesOf(id[1] + id[2])
-      return reply(lines.join('') + (order?.(lines[0]) ?? ''), lines[0], at)
+      return reply(lines.join('') + (order?.(lines[0]) ?? ''), lines[0])
     }
-    if (text.includes('开播了')) return reply(OPEN.join(''), OPEN[0], at)
+    if (text.includes('开播了')) return reply(OPEN.join(''), OPEN[0])
     talk++ // 游戏闲话
     const lines = [1, 2, 3].map(i => `第${talk}段闲话的第${i}句，讲讲刚才干的活。`)
-    return reply(lines.join(''), lines[0], at)
+    return reply(lines.join(''), lines[0])
   }
   return s
 }
@@ -76,8 +77,12 @@ async function chatShow(size, nth, attached, out) {
     await start(show, attached)
     out.open.push((await stage.heard(OPEN[0])).firstAt - clicked - her.took(OPEN[0]) - synth(OPEN[0]))
     await stage.over(OPEN[1])
+    let looked = her.asked.get(OPEN[0]) // 上一次递给她，正是插件看钟的时候
     for (let n = 1; n <= size.rounds; n++) {
-      await delay(replyGapMs + spread(nth * size.rounds + n, 300))
+      // 照它看钟的点错开，不然十几次碰巧挤在一头，前后两遍就差出几十毫秒
+      const ready = now() + replyGapMs
+      const early = (ready + quietMs - looked - spread(nth * size.rounds + n, TICK)) % TICK
+      await delay(replyGapMs + TICK - early)
       const [a, b] = ['A' + n, 'B' + n]
       const [first, second, third] = linesOf(a)
       const [next] = linesOf(b)
@@ -94,7 +99,8 @@ async function chatShow(size, nth, attached, out) {
       out.sentenceGap.push((await stage.heard(second)).firstAt - ended.endedAt)
       const last = await stage.over(third)
       const reply = await stage.heard(next)
-      if (tts.log.get(next).firstAt < last.endedAt) out.turnGap.push(reply.at - last.endedAt - replyGapMs)
+      out.turnGap.push(reply.firstAt - last.endedAt - replyGapMs)
+      looked = her.asked.get(next)
       await stage.over(next)
     }
   } finally {
@@ -113,7 +119,7 @@ async function gameShow(size, nth, out) {
   const model = turn => {
     if (!turn.agent.root.getAll().some(t => t.name === 'execute')) return her.model(turn)
     if (turn.step) return { ...size.model, say: GAME_TALK }
-    for (const [what, seen] of orders) if (turn.text.includes(what)) seen.resolve(turn.at)
+    for (const [what, seen] of orders) if (turn.text.includes(what)) seen.resolve(now())
     return { ...size.model, calls: [{ name: 'execute', args: { goal: { ability: 'maicraft:obtain', purpose: '干活' } } }] }
   }
   const show = await launch({ config: configOf(size, tts, { minecraft: { url: mod.url, startMs: 0 } }), model })

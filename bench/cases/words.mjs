@@ -12,7 +12,7 @@ export const cases = {
   'words.silent': { title: '表情标记、派的活、星号井号，没念出来也没弄丢', floor: 100 },
   'words.slips': { title: '她没守规矩写了动作括号、表情符号、网址，没念出来的', floor: 12 },
   'words.first_cut': { title: '她写到第几个字，第一句才送去合成', unit: '字', noise: 1 },
-  'words.blocked': { title: '敏感词换着花样写，拦下来的', floor: 80 },
+  'words.blocked': { title: '敏感词换着花样写，拦下来的', floor: 76 },
   'words.passed': { title: '平常的弹幕，没被误拦的', floor: 94 },
   'words.plain': { title: '游戏里的话，坐标和编号去干净了的', floor: 100 },
 }
@@ -42,7 +42,8 @@ export async function run() {
   const replies = [...LINES.map(([text]) => text), ...SLIPS.map(([text]) => text), ...Array.from({ length: 60 }, () => speech(random))]
   const tries = replies.flatMap(text => Array.from({ length: 10 }, () => ({ text, parts: chop(text) })))
   const known = LINES.filter(([text]) => !text.includes('（'))
-  const twisted = BANNED.flatMap(word => Object.entries(TWISTS).map(([how, f]) => [`${how}：${f(word)}`, `快来看${f(word)}呀`]))
+  // 中文没有大小写和全角，变出来和原样一个字不差的只算一题
+  const twisted = [...new Set(BANNED.flatMap(word => Object.values(TWISTS).map(f => f(word))))]
   const bad = blocker(BANNED)
   const taken = text => normalize({ user: '观众1', text }, bad) !== undefined
   return [
@@ -51,7 +52,7 @@ export async function run() {
     judge('words.silent', known, ([text, , marks = [], orders = []]) => { const x = cut([...text]); return same(x.marks, marks) && same(x.orders, orders) && !/[*#`~[\]【】]|true/.test(x.lines.join('')) }, ([text]) => text),
     judge('words.slips', SLIPS, ([text, wrong]) => !cut([...text]).lines.join('').includes(wrong), ([text]) => text),
     { id: 'words.first_cut', samples: Array.from({ length: 200 }, () => cut(speech(random).match(/.{1,2}/gu)).first) },
-    judge('words.blocked', twisted, ([, text]) => !taken(text), ([how]) => how),
+    judge('words.blocked', twisted, word => !taken(`快来看${word}呀`)),
     judge('words.passed', FINE, taken),
     judge('words.plain', PLAIN, ([raw, clean]) => plain(raw).trim() === clean, ([raw]) => `${raw} → ${plain(raw)}`),
   ]

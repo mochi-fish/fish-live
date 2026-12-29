@@ -5,7 +5,7 @@ import { cpus, release, type } from 'node:os'
 
 export const SCHEMA = 'mochi-bench/1'
 const round = n => Number(n.toPrecision(4))
-const at = (sorted, p) => sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * p))]
+const at = (sorted, p) => sorted[Math.ceil(sorted.length * p) - 1]
 
 /** 一项的说明 def 加上量出来的 { samples 或 value, n, params } → 结果里的一条 */
 export function result(id, def, { samples, value, n = samples?.length ?? 1, params = {} }) {
@@ -31,8 +31,9 @@ export function problems(r) {
   need(r.schema === SCHEMA && r.repo === 'fish-live' && typeof r.commit === 'string' && typeof r.dirty === 'boolean' && !Number.isNaN(Date.parse(r.date)), '抬头')
   need(['runtime', 'cpu', 'os'].every(k => typeof r.env?.[k] === 'string') && r.env.cores > 0, 'env')
   need(['smoke', 'default', 'full'].includes(r.mode), 'mode')
+  need(r.results?.length > 0, 'results')
   const seen = new Set()
-  for (const x of r.results) {
+  for (const x of r.results ?? []) {
     const wrong = what => out.push(`${x.id}：${what}`)
     const numbers = x.value === undefined ? [x.p50, x.p95, x.min] : [x.value]
     if (!/^[a-z]+\.[a-z_]+$/.test(x.id) || !x.title || !x.unit) wrong('id、title、unit')
@@ -50,16 +51,19 @@ const main = r => r.value ?? r.p50
 
 /**
  * 和基线比。noiseOf(id) 是这一项平常会抖多少：慢了三成、又超过这个数才算慢了；质量只要掉了就算。
- * 返回 { warn: 要先说的, lines: Map(结果 → 写在表里的话), slower, worse }，slower、worse 是有几项
+ * 返回 { warn: 要先说的, lines: Map(结果 → 写在表里的话), slower, worse, gone }，slower、worse 是有几项，gone 是基线里有、这次没有的
  */
 export function compare(r, base, noiseOf, margin = 0.3) {
   const old = new Map(base.results.map(x => [keyOf(x), x]))
-  const other = ['runtime', 'cpu', 'cores', 'os'].filter(k => r.env[k] !== base.env[k])
-  const out = { warn: other.length ? `和基线不是同一个环境（${other.map(k => `${k}：${base.env[k]} → ${r.env[k]}`).join('；')}），快慢只能参考，不算数。` : undefined, lines: new Map(), slower: 0, worse: 0 }
+  // --smoke 的量小得多，和平常跑的不能比快慢
+  const [was, is] = [base, r].map(x => ({ ...x.env, smoke: x.mode === 'smoke' }))
+  const other = ['runtime', 'cpu', 'cores', 'os', 'smoke'].filter(k => is[k] !== was[k])
+  const out = { warn: other.length ? `和基线不是同一个环境（${other.map(k => `${k}：${was[k]} → ${is[k]}`).join('；')}），快慢只能参考，不算数。` : undefined, lines: new Map(), slower: 0, worse: 0 }
   for (const x of r.results) {
-    const was = old.get(keyOf(x))
-    if (!was) { out.lines.set(x, '基线里没有'); continue }
-    const [a, b] = [main(was), main(x)]
+    const before = old.get(keyOf(x))
+    if (!before) { out.lines.set(x, '基线里没有'); continue }
+    old.delete(keyOf(x))
+    const [a, b] = [main(before), main(x)]
     const change = `${a} → ${b}`
     if (x.kind === 'quality') {
       if (b < a) out.worse++
@@ -68,8 +72,9 @@ export function compare(r, base, noiseOf, margin = 0.3) {
     }
     const slow = b > a * (1 + margin) && b - a > noiseOf(x.id)
     if (slow && !other.length) out.slower++
-    out.lines.set(x, slow ? '慢了 ' + change : a > b * (1 + margin) && a - b > noiseOf(x.id) ? '快了 ' + change : '差不多')
+    out.lines.set(x, (slow ? '慢了 ' : a > b * (1 + margin) && a - b > noiseOf(x.id) ? '快了 ' : '差不多 ') + change)
   }
+  out.gone = [...old.values()]
   return out
 }
 

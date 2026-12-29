@@ -31,7 +31,8 @@ const part = text => [{ type: 'text', text }]
 
 /**
  * 假的 DSH：只有插件用得到的那几样，事件的先后照 DSH 的来。
- * model({ agent, text, step, at }) 扮模型，返回 { think: 想多久, mull: 想了什么, say: 要说的, calls: [{ name, args }], every: 每段隔多久, size: 一段几个字, onText(写到哪了, 时刻) }。
+ * model({ agent, text, step }) 扮模型，请求真的发到它手上才叫，返回 { think: 想多久, mull: 想了什么, say: 要说的, calls: [{ name, args }], every: 每段隔多久, size: 一段几个字, onText(写到哪了, 时刻) }。
+ * 它照自己的钟写：插件处理得慢，后面的字也不等。onText 的时刻是照钟该写到的，所以插件拖的时间不会算到模型头上。
  * main 是她平时那条会话的编号，写了才有。wait 能换成拨着走的钟。
  */
 export function createHost({ model, main, wait = (ms, signal) => delay(ms, undefined, { signal }) }) {
@@ -39,7 +40,7 @@ export function createHost({ model, main, wait = (ms, signal) => delay(ms, undef
   const offs = []
   const guards = new Set()
   const agents = new Map()
-  const h = { agents, checks: [] } // checks：每次发请求前，插件核对用了多少毫秒
+  const h = { agents, checks: [], inHooks: 0 } // checks：每次发请求前，插件核对用了多少毫秒；inHooks：插件正拦着、还没放行的有几处
   const toolsOf = agent => agent.root ? agent.root.getAll() : agent.tools
 
   function create(id) {
@@ -48,7 +49,7 @@ export function createHost({ model, main, wait = (ms, signal) => delay(ms, undef
       systemPrompt: { section(s) { agent.system = s.text }, suppressRuntimeContext() {}, context() {} },
       tools: { setRoot(root) { agent.root = root }, register(def) { agent.tools.push(def); return () => { agent.tools = agent.tools.filter(d => d !== def) } } },
     }
-    agent.followup = m => { agent.queue.push({ m, at: now() }); run(agent) }
+    agent.followup = m => { agent.queue.push(m); run(agent) }
     agents.set(id, agent)
     ctx.emit('agent/created', { agent })
     return agent
@@ -59,7 +60,7 @@ export function createHost({ model, main, wait = (ms, signal) => delay(ms, undef
     while (agent.queue.length) await turn(agent, agent.queue.shift())
     agent.running = false
   }
-  async function turn(agent, { m, at }) {
+  async function turn(agent, m) {
     const { session, history } = agent
     const event = (type, data = {}) => ctx.emit('session/event', session, { type, data })
     const frame = data => ctx.emit('agent/assistant-stream', { agent, frame: data })
@@ -76,14 +77,15 @@ export function createHost({ model, main, wait = (ms, signal) => delay(ms, undef
         const began = now()
         await fall('llm/stream', [request], () => {})
         h.checks.push(now() - began)
-        const { think = 0, mull = '', say = '', calls = [], every = 0, size = 2, onText = () => {} } = model({ agent, text: m.content[0].text, step, at })
+        const { think = 0, mull = '', say = '', calls = [], every = 0, size = 2, onText = () => {} } = model({ agent, text: m.content[0].text, step })
+        let due = now() + think
         if (think) await wait(think, signal)
         const attemptId = randomUUID()
         frame({ type: 'start', attemptId })
         const stream = async (text, chunk) => {
           for (let i = 0; i < text.length; i += size) {
-            if (every) await wait(every, signal)
-            onText(text.slice(0, i + size), now())
+            if (every) await wait(Math.max(0, (due += every) - now()), signal)
+            onText(text.slice(0, i + size), due)
             frame({ type: 'chunk', attemptId, chunk: chunk(text.slice(i, i + size)) })
           }
         }
@@ -109,10 +111,11 @@ export function createHost({ model, main, wait = (ms, signal) => delay(ms, undef
     } catch { kind = signal.aborted ? 'cancelled' : 'error' }
     event('turn/end', { reason: { kind } })
   }
-  function fall(name, args, last) {
+  async function fall(name, args, last) {
     const list = hooks[name] ?? []
     const go = i => i < list.length ? list[i](...args, () => go(i + 1)) : last()
-    return go(0)
+    h.inHooks++
+    try { return await go(0) } finally { h.inHooks-- }
   }
 
   const services = {
@@ -172,7 +175,7 @@ export async function startTts({ firstMs = 0, slow, fault = () => {} } = {}) {
     if (bad === 'empty') return res.end()
     const sound = wav(Buffer.alloc([...input].length * CHAR_MS * RATE / 1000 * 2), RATE)
     entry.firstAt = now()
-    if (bad === 'cut') return res.write(sound.subarray(0, sound.length >> 1), () => setTimeout(() => req.socket.destroy(), 30))
+    if (bad === 'cut') return res.write(sound.subarray(0, sound.length >> 1), () => setTimeout(() => req.socket.destroy(), 100)) // 晚一点断，好让这半句先念起来
     if (!slow) return res.end(sound)
     const step = RATE / 10 * 2 // 一块 0.1 秒
     for (let i = 0; i * step < sound.length && !res.destroyed; i++) {

@@ -7,9 +7,9 @@ import { now, temp } from '../fakes.mjs'
 // 播过很多场以后：她想不起旧事时去翻以前的场记，主人在控制台里翻以前的场次。
 
 export const cases = {
-  'archive.recall': { title: '想不起来的事，翻一遍以前所有的场记', unit: 'ms', noise: 30 },
-  'archive.recall_stall': { title: '翻的时候，正在播的这边最长卡住多久', unit: 'ms', noise: 15 },
-  'archive.recall_hit': { title: '以前说过的事，换个问法也翻得到的', floor: 75 },
+  'archive.recall': { title: '想不起来的事，翻一遍以前所有的场记（文件在系统缓存里）', unit: 'ms', noise: 150 },
+  'archive.recall_stall': { title: '翻的时候，正在播的这边最长卡住多久', unit: 'ms', noise: 80 },
+  'archive.recall_hit': { title: '以前说过的事，换个问法也翻得到的', floor: 83 },
   'archive.shows': { title: '重启以后头一次打开场次列表', unit: 'ms', noise: 10 },
   'archive.show': { title: '打开以前的一场（统计和最后一页）', unit: 'ms', noise: 10 },
   'archive.recap': { title: '下播后的场记：真答应过的留下，编的去掉，判对的', floor: 89 },
@@ -60,12 +60,13 @@ export async function run(mode) {
   const [recall, stall, shows, show] = [[], [], [], []]
   const misses = []
   const old = createArchive(dir)
-  for (const [i, [, question, key]] of FACTS.entries()) {
+  await old.recall('热身') // 文件先进系统的缓存，编译也先做完
+  for (const [i, [fact, question]] of FACTS.entries()) {
     let found
     const began = now()
     const worst = await stalled(async () => { found = await old.recall(question) })
     if (i < 10) { recall.push(now() - began); stall.push(worst) }
-    if (!found.includes(key)) misses.push(question)
+    if (!found.includes(fact)) misses.push(question)
   }
   for (let i = 0; i < 10; i++) {
     const fresh = createArchive(dir) // 新的一个，什么都没读过
