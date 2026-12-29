@@ -355,6 +355,15 @@ test('她正念到「什么」，话筒收进来一声「什么」：是她自�
   assert.match(w.said[1], /\n什么？$/)
 })
 
+test('她念到「等一下」，话筒收进来一声「等一下」：不把自己叫停', async t => {
+  const w = build(t)
+  await w.dial('你先等一下，让我想想那本书叫什么来着。它讲的是海底的事。')
+  const line = await w.line('你先等一下，让我想想那本书叫什么来着。')
+  for (const text of ['等一下。', '你先等一下']) assert.deepEqual(await w.talk(text, { at: { id: line.id, ms: 600 }, part: '等一下', ms: 750 }), { what: 'none' })
+  assert.equal(w.heard('stop').length, 0)
+  assert.deepEqual(await w.talk('等一下。', { at: { id: line.id, ms: 3000 }, ms: 500 }), { what: 'stop' })
+})
+
 test('答案和主人应的那声一起到：都递给她', async t => {
   let back
   const w = build(t, { answer: text => text.includes('书名') ? new Promise(r => { back = r }) : '我是大肥鱼。' })
@@ -517,6 +526,24 @@ test('主人回一句「掰掰」「好嘞拜拜」也是道别，照样念完�
     w.played()
     await until(() => w.call.phase === 'off', '挂了')
     assert.equal(w.said.length, 2)
+  }
+})
+
+test('主人插了句短的，她还不知道就决定挂了：道完别先不挂，把那句递给她', async t => {
+  for (const [first, told] of [['好的呀，那我就不拉着你说话了。', /电话还没挂[^\n]*\n【通话】[^\n]*「没带钥匙。」/], ['你家的大门锁好了没有呀？', /电话还没挂[^\n]*\n没带钥匙。$/]]) {
+    const w = build(t)
+    await w.dial()
+    w.played()
+    await w.talk('先这样吧')
+    w.say(first + '你忙')
+    const line = await w.line(first)
+    await w.talk('没带钥匙。', { at: { id: line.id, ms: 300 }, ms: 600 })
+    w.say('你的去吧。')
+    w.use(HANG, { say: '拜拜主人。' })
+    w.end()
+    for (let n = 2; w.said.length < 3 && n < 6; n++) { w.played(); await until(() => w.said.length === 3 || w.lines.length > n, '接着念') }
+    assert.match(w.said[2], told)
+    assert.equal(w.call.phase, 'live')
   }
 })
 

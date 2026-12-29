@@ -95,7 +95,7 @@ export function createCall(ctx, config, directory, { desk, look = { cues: [] }, 
       turn: 0, lines: 0,
       texts: [], // 主人说完了、还没递给她的话
       notes: [], // 顺便告诉她的，跟着下一次递话走
-      nudges: [], // 没人说话时也要递的：{ text, keep }。keep 是没递成还要再递的（想起来的事），隔太久了的提醒不用
+      nudges: [], // 没人说话时也要递的：{ text, keep, heard }。keep 是没递成还要再递的（想起来的事），隔太久了的提醒不用；heard 是主人插的短话
       thinking: undefined, // 她正在想的那一轮：{ turn, given 递了什么, said 写了什么, dropped 不要了, split }
       heard: undefined, // 主人正在说的那一句
       wondering: undefined, // 正在问本体的事
@@ -337,7 +337,7 @@ export function createCall(ctx, config, directory, { desk, look = { cues: [] }, 
     const aside = what === 'short' && !(sizeOf(text) > 1 && u.ms >= pace.cutMs)
     if (what === 'short') what = aside ? 'ack' : 'talk'
     if (u.cut && what === 'ack') what = 'talk' // 她已经停下了，那就当是说给她听的
-    if ((what === 'talk' || aside) && u.over && !u.cut && echoed(mine, u, text)) what = 'none'
+    if ((what !== 'ack' || aside) && u.over && !u.cut && echoed(mine, u, text)) what = 'none'
     if (what === 'talk' || what === 'stop') {
       answered(mine)
       took(mine, { text, ms: u.ms, earsMs: u.earsMs }) // earsMs：最后一次听写花了多久
@@ -350,9 +350,9 @@ export function createCall(ctx, config, directory, { desk, look = { cues: [] }, 
     } else if (what === 'ack') {
       // 她这次回复里已经问过话了，这声多半是在答她：等她念完再递
       const asked = mine.entries.some(e => e.type === 'say' && e.turn === mine.line?.turn && /[？?]\s*$/.test(e.text))
-      if (aside && (!asked || mine.leaving) && !BREATH.test(squash(text))) {
+      if (aside && !BREATH.test(squash(text))) {
         took(mine, { text, ms: u.ms, earsMs: u.earsMs })
-        mine.nudges.push({ text: ASIDE(text), keep: true })
+        mine.nudges.push({ text: asked && !mine.leaving ? text : ASIDE(text), keep: true, heard: true })
         stay(mine)
       } else {
         record(mine, { type: 'ack', text })
@@ -402,6 +402,7 @@ export function createCall(ctx, config, directory, { desk, look = { cues: [] }, 
         // 前面说了别的、还没道别的，这句照念；一样的话不念两遍
         if (say && t && !squash(t.said).includes(squash(say)) && !echoes(say, [t.said])) t.split.push('\n' + say)
         mine.leaving = true
+        if (mine.nudges.some(x => x.heard)) stay(mine) // 她写到这里之前主人插的短话，她还不知道
         return '好，念完就挂。'
       },
     },
