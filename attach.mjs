@@ -4,8 +4,10 @@
 // 游戏里的情况也按「执行请求」递，但那是动手的那一面看过公屏、牌子、名字以后写的，可能带着别人的话，所以那几轮只能出声、玩游戏、在游戏里打字、用 im_send 发消息、压缩上下文、屏蔽捣乱的人、下播。
 // 群友、来客的话引起的那几轮碰不了直播：不出声、不派活、不打字、不屏蔽、不下播。
 
+import { readFileSync, writeFileSync } from 'node:fs'
 import { GAME_RULE } from './game.mjs'
 import { fishRoom, FOLLOW, homeFile, sameSession } from './room.mjs'
+import { whyOf } from './text.mjs'
 
 export const SAY = 'live_say'
 export const DO = 'mc_do'
@@ -21,10 +23,19 @@ const TOUCH = new Set([DO, TYPE, END, SHUT])
 // 从 dsh-fish 的 /say 递进来的（主人说的写明 say-owner-），聊完以后有人接话的（-r），帮手的回话里没写明只有主人在场的
 const OTHERS = /^(?:sys-)?(?:im-(?!.*-a$)|after-\d+-r$|helper-reply-\d+$)|^say-(?!owner-)/
 // 下面两样是认号的。重启以前递的、递的时候超时了的，号已经不在 asked 里，照样按当时的限
-// 直播递的弹幕，是观众的话
+// 直播递的弹幕，是观众的话。里面还捎着游戏情况的，轮次前面多一个 0（桥和 audience 认的写法里，那一段只能是数字）
 const CROWD = /^sys-im-live-/
+const GAMED = /^sys-im-live-\d+-0/
 // 按「执行请求」递的，号里带着这一轮要不要限：h 是里面有观众的话的，g 是游戏里来的，q 是都没有、只等她答的
 const OURS = /^sys-proactive-live-\d+-([hgq])\d+$/
+/** 号上写着的限 */
+function tagsOf(rpc) {
+  const kind = OURS.exec(rpc)?.[1]
+  return { guest: CROWD.test(rpc), game: kind === 'g' || GAMED.test(rpc), limited: kind === 'h' }
+}
+// 没答成，主人点「重试」，或者 DSH 自己接着跑：新的一轮里没有话，是谁引起的照上一轮算
+const AGAIN = new Set(['retry', 'session-auto-resume'])
+export const LOST = '话没递到她眼前。可能是她平时那条会话收起来了，或者排着的时候删掉了。'
 const GATE = Symbol.for('fish-ledger/bridge-gate')
 // 观众引起的那几轮最多能用这些：@mochi-fish/audience 的表里不看参数就放的。那道门可以再收紧，放不宽。
 // 要看参数才放的（读文件、翻记录这些）不列：门设成只记不挡（audit）时，没有人替它们看参数
@@ -110,6 +121,7 @@ export const endTool = (execute, say = `先用 ${SAY} 说`) => ({
  * 接到 sessionId 那条会话上，插件开着就一直接着。写的是 fish-home 就跟着 dsh-fish 走，她换了会话也跟过去。
  * recall：替直播翻记忆的那几轮，另外能用哪些工具，写全名。
  * idle()：没在播。只有这时候才跟着换会话。
+ * file：每条会话最近一轮是谁引起的，记在这个文件里。不写就只记在内存里，DSH 重开以后点「重试」就认不出是观众的那一轮。
  * on.speak(turn, key)：她要出声，返回 { push, end }，end 返回 { error: 语音正出着的错, rest: 太长没念的 }；没在播就返回一句为什么没出声。
  *   turn 是我们递话时发的号，她在别的轮里出声时没有；key 每一轮不同。
  * on.relay(要说的话)：这场在另一条会话里播时，把话传给台上，返回传没传成；就在这条会话里播、没在播时什么都不返回。
@@ -118,10 +130,10 @@ export const endTool = (execute, say = `先用 ${SAY} 说`) => ({
  * on.leave(turn, key, 为什么)：她要下播，返回收没收。
  * on.shut(名字, 为什么, 是不是解除)：她要屏蔽一个人，返回成没成。
  * on.peek()：她想看一眼台上现在怎么样，返回一段文字。
- * on.end(turn, 原因)：我们递的那一轮完了。
+ * on.end(turn, 原因)：我们递的那一轮完了。答成了是 completed，再也轮不到了是 lost。
  * on.moved(哪里不对)：跟着换了会话，或者工具没挂上。都好就没有参数。
  */
-export function attach(ctx, { sessionId, cues, on, recall = [], idle = () => true }) {
+export function attach(ctx, { sessionId, cues, on, recall = [], idle = () => true, file }) {
   const sc = ctx.get('sessionController')
   const following = sessionId === FOLLOW
   let id = following ? fishRoom()?.id ?? '' : sessionId
@@ -131,7 +143,9 @@ export function attach(ctx, { sessionId, cues, on, recall = [], idle = () => tru
   const dropped = new Set() // 排着队就不要了的
   const guests = new Set() // 桥说明了是群友、来客的那几条，记它们的 rpcId
   let round // 正在跑的那一轮：{ key, turn, guest, others, foreign, game, calls, attempt, spoke }
-  let last // 上一轮，样子同上
+  const strays = new Map() // 别的会话里正在跑的、以前递的话引起的那几轮，只为守门：会话 id → 样子同上
+  let limits = {} // 每条会话最近一轮的限：会话 id → { guest, game, foreign, limited }，都没有的不记
+  if (file) try { limits = { ...JSON.parse(readFileSync(file, 'utf8')) } } catch { /* 没有，或者写坏了 */ }
   const running = new Set() // 正在答的会话，不管是不是这条
   let seq = 0
   let thoughts = 0
@@ -220,17 +234,22 @@ export function attach(ctx, { sessionId, cues, on, recall = [], idle = () => tru
    * 递进去了、却再也不会轮到的，不再等：排着的时候被主人删了，或者那条会话收起来了（宿主拿走它，一轮没跑就完）。
    * 不清掉的话就一直算「还有话没答完」，她换了会话也不跟过去，直播开不了。没在答的时候才看：答着的刚从队里拿走，还没到她眼前。
    */
-  function tidy() {
+  function tidy(why = 'lost') {
+    if (closed || round || !asked.size) return
     const { nextTurn, nextStep } = agentNow()?.inbox ?? {}
-    if (closed || round || !asked.size || !Array.isArray(nextTurn) || !Array.isArray(nextStep)) return
+    if (!Array.isArray(nextTurn) || !Array.isArray(nextStep)) return
     const queued = new Set([...nextTurn, ...nextStep].flatMap(m => [m.id, m.source?.rpcId]))
     for (const [rpc, { sent, turn, home }] of asked) {
-      if (!sent || queued.has(rpc) || !home && !idle()) continue // 播着的时候，弹幕那几句归导演管
+      if (!sent || queued.has(rpc)) continue
       asked.delete(rpc)
       dropped.delete(turn)
-      home?.done('lost')
+      if (home) home.done(why)
+      else on.end(turn, why)
     }
   }
+  // 她闲着的时候删掉排着的，没有别的动静会来叫，所以自己隔一会儿看一眼
+  const watch = setInterval(() => { try { tidy() } catch { /* 定时器里抛错，整个 DSH 都会跟着退 */ } }, 1000)
+  watch.unref()
   /**
    * dsh-fish 给她换了会话，跟过去。递话、挂工具、守门认的是同一个 id，一口气换完，中间不等。
    * 在播、这边还有话没答完时不换：门跟去了新的那条，留在旧的里的观众那几轮就没人挡了。
@@ -242,7 +261,6 @@ export function attach(ctx, { sessionId, cues, on, recall = [], idle = () => tru
     const next = fishRoom()?.id
     if (next === undefined || next === id || running.has(next)) return
     id = next
-    last = undefined
     shifting = true
     unregister()
     shifting = false
@@ -273,43 +291,70 @@ export function attach(ctx, { sessionId, cues, on, recall = [], idle = () => tru
   })
 
   ctx.tools.guard(exec => {
-    if (!mine(exec.agent)) return
-    if (round?.foreign && TOUCH.has(exec.name)) return '这一轮里有别处来的消息，不能动直播。要派活、打字、屏蔽人、下播，等主人自己说，或者等直播那边的那一轮。'
+    const now = mine(exec.agent) ? round : strays.get(String(exec.agent?.session?.id ?? ''))
+    if (!now) return
+    if (now.foreign && TOUCH.has(exec.name)) return '这一轮里有别处来的消息，不能动直播。要派活、打字、屏蔽人、下播，等主人自己说，或者等直播那边的那一轮。'
     if (FREE.has(exec.name)) return
-    if (round?.home?.limited && !RECALL.test(exec.name) && !extra.has(exec.name)) return '这一轮是直播那边来的话，只能翻记忆、记事情，不能用别的工具。'
-    if (round?.game) return '这一轮里有游戏里来的话，只能出声、玩游戏、在游戏里打字、用 im_send 发消息、用 compress 压缩上下文、屏蔽人、下播，不能用别的工具。'
-    if (!round?.guest || (globalThis[GATE] && AT_MOST.has(exec.name))) return
+    if (now.home?.limited && !RECALL.test(exec.name) && !extra.has(exec.name)) return '这一轮是直播那边来的话，只能翻记忆、记事情，不能用别的工具。'
+    if (now.game) return '这一轮里有游戏里来的话，只能出声、玩游戏、在游戏里打字、用 im_send 发消息、用 compress 压缩上下文、屏蔽人、下播，不能用别的工具。'
+    if (!now.guest || (globalThis[GATE] && AT_MOST.has(exec.name))) return
     return '这一轮是直播间观众引起的，不能用这个工具。'
   })
   ctx.on('session/event', (session, event) => {
     const sid = String(session?.id ?? '')
     if (event.type === 'turn/start') { move(); running.add(sid) }
     if (id !== '' && sid === id) hear(event)
-    if (event.type === 'turn/end') { running.delete(sid); move() }
+    else stray(sid, event)
+    if (event.type === 'turn/end') {
+      running.delete(sid)
+      const { reason } = event.data ?? {}
+      if (sid === id && reason?.kind === 'error') tidy(whyOf(reason)) // 还没到她眼前，这一轮就出错了
+      // 主人点了停：排着的都停在那儿，下一句递进去才接着跑。导演别等它，不然整场不出声
+      if (sid === id && reason?.kind === 'aborted') for (const { turn, home, sent } of asked.values()) if (sent && !home) on.end(turn, 'aborted')
+      move()
+    }
   })
-  function again({ guest, game, foreign, home }) {
-    round.guest ||= guest
-    round.game ||= game
-    if (foreign) round.others = round.foreign = true
-    if (home?.limited) round.home = { limited: true, done: [] }
+  /** 加上这几样限，只加不减 */
+  function limit(r, { guest, game, foreign, limited } = {}) {
+    if (guest) r.guest = true
+    if (game) r.game = true
+    if (foreign) r.others = r.foreign = true
+    if (limited) r.home = { limited: true, done: r.home?.done ?? [] }
+  }
+  /** 记下这一轮的限，下一轮是「重试」就照着来。平时每轮都一样，有变化才写盘 */
+  function remember(sid, { guest, game, foreign, home }) {
+    const next = JSON.stringify({ ...guest && { guest: true }, ...game && { game: true }, ...foreign && { foreign: true }, ...home?.limited && { limited: true } })
+    if (next === JSON.stringify(limits[sid] ?? {})) return
+    if (next === '{}') delete limits[sid]
+    else limits[sid] = JSON.parse(next)
+    if (file) try { writeFileSync(file, JSON.stringify(limits), { mode: 0o600 }) } catch { /* 写不进盘，这次开着的时候照样记得 */ }
+  }
+  /** 别的会话：重启以后她换了会话，以前递的那几句可能还排在旧的那条里，主人回去让它接着跑，照样得限 */
+  function stray(sid, event) {
+    if (event.type === 'turn/start' || event.type === 'turn/end') strays.delete(sid)
+    else if (event.type === 'user/message') {
+      const { rpcId: rpc, kind } = event.data?.source ?? {}
+      const now = strays.get(sid) ?? {}
+      if (AGAIN.has(kind)) limit(now, limits[sid])
+      limit(now, tagsOf(rpc))
+      if (Object.keys(now).length) strays.set(sid, now)
+      if (rpc) remember(sid, now)
+    }
   }
   function hear(event) {
     if (event.type === 'turn/start') round = { key: 'r' + ++seq, turn: undefined, calls: new Map() }
     else if (event.type === 'step/start' && round) Object.assign(round, { attempt: undefined, spoke: false, repeat: false })
     else if (event.type === 'user/message' && round) {
       const { rpcId: rpc, kind } = event.data?.source ?? {}
-      // 没答成，点了「重试」：新的一轮里没有话，是谁引起的照上一轮算
-      if (kind === 'retry' && last) again(last)
+      if (AGAIN.has(kind)) limit(round, limits[id])
       // 群里、来客的话引起的那一轮，不替他们往直播间里说
       const theirs = OTHERS.test(rpc) || guests.has(rpc)
       if (theirs) round.others = true
       if (!asked.has(rpc)) {
         // 直播递的弹幕也算 others；不是直播递的才是群里、来客那边来的
         round.foreign ||= theirs
-        round.guest ||= CROWD.test(rpc)
-        const [, kind] = OURS.exec(rpc) ?? []
-        if (kind === 'g') round.game = true
-        else if (kind) round.home = { limited: kind === 'h' || round.home?.limited, done: round.home?.done ?? [] }
+        limit(round, tagsOf(rpc))
+        if (rpc) remember(id, round)
         return
       }
       const { turn, game, home } = asked.get(rpc)
@@ -317,21 +362,24 @@ export function attach(ctx, { sessionId, cues, on, recall = [], idle = () => tru
         // 几段并进同一轮的，答案都是这一轮的；有一段要限就按限的来
         round.home = { limited: home.limited || round.home?.limited, done: [...round.home?.done ?? [], home.done] }
         asked.delete(rpc)
+        remember(id, round)
         return
       }
       round.turn = turn
       round.guest ||= rpc.startsWith('sys-im-')
       round.game ||= game
       asked.delete(rpc)
+      remember(id, round)
       if (dropped.delete(round.turn)) stop()
     } else if (event.type === 'assistant/message' && round?.home) {
       const text = (Array.isArray(event.data?.message?.content) ? event.data.message.content : []).filter(b => b?.type === 'text').map(b => b.text).join('').trim()
       if (text) round.wrote = text
     } else if (event.type === 'turn/end' && round) {
-      const { turn, home, wrote } = last = round
+      const { turn, home, wrote } = round
+      const why = whyOf(event.data.reason)
       round = undefined
-      for (const done of home?.done ?? []) done(event.data.reason?.kind ?? 'unknown', wrote)
-      if (turn !== undefined) on.end(turn, event.data.reason?.kind ?? 'unknown')
+      for (const done of home?.done ?? []) done(why, wrote)
+      if (turn !== undefined) on.end(turn, why)
     }
   }
   ctx.on('agent/assistant-stream', ({ agent, frame }) => {
@@ -372,6 +420,7 @@ export function attach(ctx, { sessionId, cues, on, recall = [], idle = () => tru
     move()
     const room = fishRoom()
     if (following && !room?.id) throw new Error(`没找到她平时那条会话：${homeFile()} 里没有，或者读不出来。装好 dsh-fish、和她说过话就有了；没装 dsh-fish 的，把配置里的 session 换成那条会话的 id。`)
+    if (following && room.id !== id && !round && !asked.size && running.has(room.id)) throw new Error('她刚换了一条新会话，正在那边答话。等她答完就好。')
     if (following && room.id !== id) throw new Error('她刚换了一条新会话，旧的那条里还有话没答完。等它答完，再点一次；它停着不动的话，到旧的那条里点「继续发送队列」，或者把排着的删掉。')
     if (room?.id && !sameSession(room.id, id) && room.known.some(x => sameSession(x, id))) {
       throw new Error(`她换过会话了，配置里的 session 还是旧的那条。改成 session: ${FOLLOW}，以后会自己跟着换；只想换这一次，就改成 session: ${room.id}。改完重启 DSH。`)
@@ -394,7 +443,7 @@ export function attach(ctx, { sessionId, cues, on, recall = [], idle = () => tru
     async say(turn, text, { guest, game } = {}) {
       if (!guest) return void await follow(game ? 'g' + turn : turn, text, { turn, game })
       // 记号和抬头照 fish-bridge 送别人的话的写法，门、证据账和 dsh-fish 才不会当成主人说的
-      const requestId = `sys-im-live-${Date.now()}-${turn}-m`
+      const requestId = `sys-im-live-${Date.now()}-${game ? 0 : ''}${turn}-m`
       const entry = { turn, game }
       asked.set(requestId, entry)
       ctx.emit('dsh-fish/source', { rpcId: requestId, scene: 'group', guest: true })
@@ -422,7 +471,7 @@ export function attach(ctx, { sessionId, cues, on, recall = [], idle = () => tru
             const ok = reason === 'completed' && Boolean(wrote)
             if (expired) late?.(ok, wrote)
             else if (ok) resolve(wrote)
-            else reject(new Error(reason === 'lost' ? '话没递到她眼前。可能是她平时那条会话收起来了，或者排着的时候删掉了。' : '没答完：' + reason))
+            else reject(new Error(reason === 'lost' ? LOST : '没答完：' + reason))
           }
           follow((limited ? 'h' : 'q') + ++thoughts, text, { home: { limited, done } }).catch(reject)
         })
@@ -433,6 +482,6 @@ export function attach(ctx, { sessionId, cues, on, recall = [], idle = () => tru
       for (const { turn, home } of asked.values()) if (!home) dropped.add(turn)
       if (round?.turn !== undefined) await stop()
     },
-    close() { closed = true; unregister() },
+    close() { closed = true; clearInterval(watch); unregister() },
   }
 }

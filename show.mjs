@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createArchive } from './archive.mjs'
-import { attach, endTool, SAY, shutTool } from './attach.mjs'
+import { attach, endTool, LOST, SAY, shutTool } from './attach.mjs'
 import { createBili, createIntake } from './bili.mjs'
 import { createGame, GAME_RULE } from './game.mjs'
 import { answerText, askText, carryText, checkRecap, createCarry, guestsOf, linesText, peekText, recapText, reviseText, sheetText } from './home.mjs'
@@ -13,7 +13,7 @@ import { stopStream } from './obs.mjs'
 import { createRundown, NEXT } from './rundown.mjs'
 import { openSession } from './session.mjs'
 import { createSilencer } from './silence.mjs'
-import { blocker, clean, MUTED, splitter } from './text.mjs'
+import { blocker, clean, given, MUTED, splitter } from './text.mjs'
 import { createTrace } from './trace.mjs'
 import { createVoice, reachable } from './voice.mjs'
 
@@ -84,6 +84,8 @@ const gameOn = g => `【导播】${g.name} 开了，这一场边播边玩，${g.
 const gameOff = g => `【导播】${g.name} 关了。`
 const WRAP = '【导播】快下播了。说说这场做了什么，跟大家道个别，说完就下播。'
 
+const UNSENT = '场记还没交回她平时那条会话，下次开播前再交：'
+
 /** 后台的细节，不进控制台首页那几行 */
 const BACKSTAGE = new Set(['ask', 'step', 'tool', 'fail', 'goal', 'death', 'crowd'])
 
@@ -92,6 +94,7 @@ const DEMO = ['晚上好呀', '第一次来，主播是什么鱼？', '今天吃
 export function createShow(ctx, config, directory, { open = openSession, openGame = open, stopObs = stopStream, engaged = () => false } = {}) {
   const c = { ...DEFAULTS, ...config }
   for (const k of Object.keys(c)) if (c[k] === null) c[k] = DEFAULTS[k] // yaml 里只写了键没写值，当没写
+  c.tts = given(c.tts)
   if (c.tts.engine !== 'beep' && !/^https?:\/\//.test(c.tts.url ?? '')) throw new Error('fish-live：tts.url 没写对。')
   if (c.tts.engine === 'breeze' && !(c.tts.refAudio && c.tts.refText)) throw new Error('fish-live：用 Breeze 要写 tts.refAudio 和 tts.refText。')
   mkdirSync(directory, { recursive: true, mode: 0o700 })
@@ -328,11 +331,15 @@ export function createShow(ctx, config, directory, { open = openSession, openGam
         if (rest) record({ type: 'lost', text: rest })
         error = undefined
       }
-      else if (phase === 'live') error = '这一轮没答完：' + reason
+      else if (phase === 'live') error = reason === 'lost' ? LOST : '这一轮没答完：' + reason
       settle()
     },
     leak: leaked,
-    moved(wrong) { lost = wrong },
+    moved(wrong) {
+      lost = wrong
+      // 收播时她正好在新的那条里答话，没交成的场记，跟过来了就交
+      if (!wrong && phase === 'off' && !recapping && carry.list.length) handOver()
+    },
   }
   function leaked(why) {
     // 宁可停播，也不把不该带的东西带上。场记也不叫她写了，用念过的话顶上
@@ -343,7 +350,7 @@ export function createShow(ctx, config, directory, { open = openSession, openGam
 
   // 配了 session 就在那条会话里播，她在那里一直有 live_say，工具清单不会开播一次变一次
   // idle：没在播。session 有值就是台上有人，这时不跟着换会话
-  const desk = c.session ? attach(ctx, { sessionId: c.session, cues: model?.cues ?? [], on, recall: [c.recall].flat(), idle: () => session === undefined }) : undefined
+  const desk = c.session ? attach(ctx, { sessionId: c.session, cues: model?.cues ?? [], on, recall: [c.recall].flat(), idle: () => session === undefined, file: join(directory, 'rounds.json') }) : undefined
   /** 平时那条会话还接得上吗。接不上的原因留着，控制台上一直看得到 */
   const found = () => desk.check().then(() => { lost = undefined }, err => { lost = err.message; throw err })
   // 0.2 的 DSH 不能给一条会话单独换工具总表，封不住，就不让另开
@@ -354,8 +361,8 @@ export function createShow(ctx, config, directory, { open = openSession, openGam
   const late = desk ? setTimeout(async () => {
     try {
       if (phase === 'off') await found()
-      if (phase === 'off' && !recapping && carry.list.length) await handBack()
-    } catch { /* 接不上的原因记在 lost 里，场记没交成下次再交 */ }
+      if (phase === 'off' && !recapping && carry.list.length) await handOver()
+    } catch { /* 接不上的原因记在 lost 里 */ }
   }, c.lateMs ?? 60_000) : undefined // lateMs 只给测试用
   late?.unref()
 
@@ -449,10 +456,13 @@ export function createShow(ctx, config, directory, { open = openSession, openGam
         if (item.id === archive.live?.id || waiting.has(item.id) || quitting) continue
         const { said, title, rehearsal } = await archive.spoken(item.id).catch(() => ({ said: [] }))
         if (said.length) {
+          const wrote = item.text || linesText(said)
+          if (!item.handed && !item.noted) {
+            noteAfter(item.id, { type: 'recap', text: wrote, dropped: item.dropped, missed: item.missed })
+            carry.put(item.id, { noted: true })
+          }
           // 她换过会话了：别交到旧的那条去
           try { desk.here() } catch (err) { noteAfter(item.id, { type: 'stuck', text: err.message }); throw err }
-          const wrote = item.text || linesText(said)
-          if (!item.handed) noteAfter(item.id, { type: 'recap', text: wrote, dropped: item.dropped, missed: item.missed })
           const text = carryText({ title, rehearsal, text: wrote, dropped: item.dropped, missed: item.missed, handed: item.handed })
           carry.put(item.id, { handed: true }) // 先记下递过，重启以后也知道
           waiting.add(item.id)
@@ -476,6 +486,12 @@ export function createShow(ctx, config, directory, { open = openSession, openGam
       }
     })
   }
+
+  /** 下播以后交场记，没交成的写在控制台上 */
+  const handOver = () => handBack().then(
+    () => { if (!carry.list.length && error?.startsWith(UNSENT)) error = undefined },
+    err => { if (phase === 'off') error = UNSENT + err.message },
+  )
 
   /** apart：另开会话播，不写按配置。sheet：她写好、主人看过的开播单，空着就现写 */
   async function start({ handoff, confirm, title, rundown: planned = true, apart, sheet }) {
@@ -611,7 +627,7 @@ export function createShow(ctx, config, directory, { open = openSession, openGam
     const tidied = Promise.all([game.stop(), kept ? undefined : closing?.close(), archive.end()]).then(() => trace.clear())
     if (kept) {
       const mine = recapping = tidied.then(() => recap(closing, show))
-        .catch(err => { if (phase === 'off') error = '场记还没交回她平时那条会话，下次开播前再交：' + err.message })
+        .catch(err => { if (phase === 'off') error = UNSENT + err.message })
         .finally(() => { if (recapping === mine) recapping = undefined })
     }
     await tidied

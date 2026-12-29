@@ -73,7 +73,7 @@ test('看一眼台上：时间、环节、游戏，屏蔽了的不算', () => {
 /** 本体那条大会话：递进去的话记下来，answer 决定她答什么；不答就返回 undefined */
 function host(answer) {
   const h = { sent: [], tools: [], hooks: [] }
-  const emit = (type, data) => { for (const f of h.hooks) f({ id: 's' }, { type, data }) }
+  const emit = (type, data) => { for (const f of h.hooks) f({ id: agent.session.id }, { type, data }) }
   const agent = {
     session: { id: 's' }, ctx: { tools: { register(x) { h.tools.push(x); return () => {} } } },
     followup(m) {
@@ -356,6 +356,41 @@ test('播完时她已经换了会话、配置还是旧的：场记不交到旧�
   assert.equal(h.sent.length, 1) // 只有开播单那一次
   assert.deepEqual(JSON.parse(readFileSync(join(dir, 'carry.json'), 'utf8')).map(x => x.handed), [undefined])
   assert.equal((await show.archive.list())[0].recap, 'stuck')
+  // 写了什么在回看里看得到；再试一次没交成，不重复记
+  const { id } = (await show.archive.list())[0]
+  const after = async () => (await show.archive.feed(id)).entries.map(e => e.type).filter(x => ['recap', 'stuck', 'carried'].includes(x))
+  assert.deepEqual(await after(), ['recap', 'stuck'])
+  await assert.rejects(show.draft(''), /她换过会话了/)
+  assert.deepEqual(await after(), ['recap', 'stuck'])
+})
+
+test('收播时她刚换了会话、正在新的那条里答话：等她答完自己交过去，不用等下一场', async t => {
+  const fish = temp(t)
+  const before = process.env.DSH_FISH_HOME
+  process.env.DSH_FISH_HOME = fish
+  t.after(() => { if (before === undefined) delete process.env.DSH_FISH_HOME; else process.env.DSH_FISH_HOME = before })
+  const move = sessionId => writeFileSync(join(fish, 'home.json'), JSON.stringify({ sessionId }))
+  move('s')
+  const h = host(answers)
+  const dir = temp(t)
+  const show = build(t, h, stage(), dir, { session: 'fish-home' })
+  await show.start({ handoff: '聊颜色' })
+  await until(() => show.state().recent.some(r => r.type === 'say'), '出声')
+  move('new')
+  const busy = type => { for (const f of h.hooks) f({ id: 'new' }, { type, data: { reason: { kind: 'completed' } } }) }
+  busy('turn/start')
+  await show.stop()
+  await until(() => !show.state().recapping, '收完')
+  assert.match(show.state().error, /场记还没交回.*正在那边答话/)
+  h.agent.session.id = 'new' // 假宿主只有一个她
+  const carried = () => h.sent.filter(x => x.includes('下面是场记')).length
+  assert.equal(carried(), 0)
+  busy('turn/end')
+  await until(() => !JSON.parse(readFileSync(join(dir, 'carry.json'), 'utf8')).length, '自己交了')
+  assert.equal(carried(), 1)
+  await until(() => show.state().error === undefined, '那句收回去')
+  const { entries } = await show.archive.feed((await show.archive.list())[0].id)
+  assert.deepEqual(entries.map(e => e.type).slice(-4), ['stop', 'recap', 'stuck', 'carried']) // 写了什么只记一遍
 })
 
 test('场记递了没等到答：不再递第二份，晚到的答案也算收下；重启后补交时写明可能交过', async t => {

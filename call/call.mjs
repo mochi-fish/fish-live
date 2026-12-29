@@ -476,7 +476,7 @@ export function createCall(ctx, config, directory, { desk, look = { cues: [] }, 
 
   let later
   function again(ms) {
-    later = setTimeout(() => { handBack().catch(() => {}) }, ms)
+    later = setTimeout(() => { handBack().catch(() => {}).finally(status) }, ms)
     later.unref()
   }
   /** 把攒着的通话记录一份一份交回平时那条会话。交不成的过一会儿再交 */
@@ -506,7 +506,14 @@ export function createCall(ctx, config, directory, { desk, look = { cues: [] }, 
       try {
         keep(item.id, { handed: true })
         await desk.think(carryText({ when: stamp(item.at), minutes, text, handed: item.handed }), {
-          ms: 600_000, late(ok) { if (ok) done(); else waiting.delete(item.id) },
+          ms: 600_000,
+          late(ok) {
+            if (ok) return done()
+            waiting.delete(item.id)
+            if (quitting) return
+            clearTimeout(later)
+            again(300_000)
+          },
         })
         done()
       } catch (err) {

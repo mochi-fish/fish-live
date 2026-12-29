@@ -70,7 +70,7 @@ export function apply(ctx, config) {
     if (config?.call) {
       const { desk, cues, look } = show
       try {
-        call = createCall(inner, { ...config.call, tts: { ...config.tts ?? DEFAULTS.tts, ...given(config.call.tts) } }, join(home, 'fish-call'), {
+        call = createCall(inner, { ...config.call, tts: { ...given(config.tts ?? DEFAULTS.tts), ...given(config.call.tts) } }, join(home, 'fish-call'), {
           desk, look: { cues, info: look }, busy: () => show.phase === 'off' ? undefined : '正在直播，下播了再打。',
         })
         inner.effect(() => () => call.close(), 'fish-call')

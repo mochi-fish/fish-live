@@ -421,6 +421,77 @@ test('DSH 崩了再开，上次递的还排着：照当时的限，不会放开'
   assert.ok(allowed([recap], 'her_recall') && allowed([recap], 'im_send'))
 })
 
+test('DSH 重开以后她住进新会话，旧的那条里排着的又跑起来：照样限；弹幕捎着游戏的按严的；点「重试」也认得', async t => {
+  const write = fishHome(t, { sessionId: 'a' })
+  const file = join(temp(t), 'rounds.json')
+  const open = () => { const h = host('a', 'b'); return { h, a: attach(h.ctx, { sessionId: FOLLOW, cues: [], on: quiet, file }) } }
+  const old = open()
+  old.a.think('场记，里面有观众的话', { limited: true, ms: 50 }).catch(() => {})
+  await old.a.say(7, '【游戏】…\n【直播间】…', { guest: true, game: true })
+  await until(() => old.h.sent.length, '递进去')
+  const recap = old.h.sent[0][1].source.rpcId
+  const both = old.h.prompts[0].requestId
+  const again = (h, id, kind = 'retry') => { h.event(id, 'turn/start'); h.event(id, 'user/message', { source: { kind, ...kind === 'retry' && { rpcId: 'desk-r' } } }); h.event(id, 'step/start') }
+  globalThis[Symbol.for('fish-ledger/bridge-gate')] = true // 装了桥的门：普通弹幕那轮放得多一点，捎着游戏的不放
+  t.after(() => { delete globalThis[Symbol.for('fish-ledger/bridge-gate')] })
+  const strict = (h, id, what) => { assert.ok(!h.allow(id, 'bash') && !h.allow(id, 'telegram') && h.allow(id, 'im_send'), what); h.end(id) }
+
+  const same = open().h // 还住在原来那条
+  same.turn('a', both); strict(same, 'a', '弹幕捎着游戏')
+
+  write({ sessionId: 'b', rotatedFrom: 'a' })
+  const { h, a } = open()
+  assert.equal(a.id, 'b')
+  h.turn('a', recap)
+  assert.ok(!h.allow('a', 'bash') && h.allow('a', 'her_recall'))
+  assert.ok(h.allow('b', 'bash')) // 只限那一条
+  h.end('a')
+  h.turn('a', 'desk-1'); assert.ok(h.allow('a', 'bash')); h.end('a') // 主人自己说的不受连累
+  h.turn('a', both); strict(h, 'a', '旧会话里的弹幕')
+
+  // 观众那轮没答成，又重开一次：重试、自己接着跑，都还是观众引起的
+  for (const kind of ['retry', 'session-auto-resume']) { const { h } = open(); again(h, 'a', kind); strict(h, 'a', kind) }
+  write({ sessionId: 'a' })
+  for (const kind of ['retry', 'session-auto-resume']) { const { h } = open(); again(h, 'a', kind); strict(h, 'a', kind) }
+  const last = open().h
+  last.turn('a', 'desk-2'); last.end('a')
+  const owner = open().h
+  again(owner, 'a'); assert.ok(owner.allow('a', 'bash')) // 上一轮是主人的，重试不限
+  writeFileSync(file, '{')
+  assert.doesNotThrow(open)
+})
+
+test('播着时递的那句丢了、一开头就出错：告诉导演接着走，说得出为什么', async t => {
+  fishHome(t)
+  const h = host()
+  const agent = h.add('s')
+  const queue = []
+  agent.inbox = { nextTurn: queue, nextStep: [] }
+  agent.followup = m => queue.push(m)
+  const ended = []
+  const a = attach(h.ctx, { sessionId: 's', cues: [], on: { ...quiet, end: (...x) => ended.push(x) }, idle: () => false })
+  t.after(() => a.close())
+  await a.say(1, '【导播】开播了')
+  queue.shift() // 她闲着，主人在排队那里删掉：没有别的动静，也要发现
+  await until(() => ended.length, '发现丢了')
+  assert.deepEqual(ended, [[1, 'lost']])
+  // 主人点了停：排着的停在那儿不动，导演先走；后来又轮到它，照样念得出去
+  await a.say(5, '【导播】聊聊天气')
+  h.turn('s', 'desk'); h.event('s', 'turn/end', { reason: { kind: 'aborted' } })
+  assert.deepEqual(ended.splice(1), [[5, 'aborted']])
+  h.turn('s', queue[0].source.rpcId); queue.shift(); h.end('s')
+  assert.deepEqual(ended.splice(1), [[5, 'completed']])
+  // 会话选的模型没了：话还没到她眼前，这一轮就完了
+  const reason = { kind: 'error', error: { message: '没有 mock 这个模型：http://10.1.2.3:8000/v1 回了 404' } }
+  await a.say(2, '【导播】冷场了')
+  const asked = a.think('写张单子')
+  asked.catch(() => {})
+  await until(() => queue.length === 2, '递进去')
+  h.event('s', 'turn/start'); queue.length = 0; h.event('s', 'turn/end', { reason })
+  assert.deepEqual(ended[1], [2, '没有 mock 这个模型：某个地址 回了 404'])
+  await assert.rejects(asked, /^Error: 没答完：没有 mock 这个模型/)
+})
+
 test('递进去了却再也轮不到的（排着时被删了、会话收起来了）：马上说，不再占着，换会话照样跟过去', async t => {
   const write = fishHome(t, { sessionId: 'a' })
   const h = host('b')
@@ -447,7 +518,10 @@ test('递进去了却再也轮不到的（排着时被删了、会话收起来�
   write({ sessionId: 'b' })
   await assert.rejects(a.check(), /刚换了一条新会话.*继续发送队列/)
   assert.throws(() => a.here(), /刚换了一条新会话/)
+  h.event('b', 'turn/start') // 旧的那条空了，她正在新的那条里答：不叫人去旧的那条里找
   queue.shift()
+  assert.throws(() => a.here(), /正在那边答话。等她答完就好/)
+  h.end('b')
   await a.check()
   assert.deepEqual([a.id, late], ['b', false])
   // 正答着的不算：刚从队里拿走，还没到她眼前

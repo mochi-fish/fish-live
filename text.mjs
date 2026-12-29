@@ -14,6 +14,8 @@ export const notSent = err => NOT_SENT.has(err.cause?.code)
 export const unsure = message => Object.assign(new Error(message), { unsure: true })
 /** 配置里只写了键没写值的（yaml 读出来是 null），当没写，不让它盖掉缺省 */
 export const given = config => Object.fromEntries(Object.entries(config ?? {}).filter(([, v]) => v !== null && v !== ''))
+/** 一轮为什么没答完。出错的写上错在哪，里面的地址去掉：可能是主人家里的，这些话她也看得到 */
+export const whyOf = reason => reason?.kind === 'error' && clean(String(reason.error?.message ?? '').replace(/https?:\/\/\S+|(?:\d{1,3}\.){3}\d{1,3}\S*/g, '某个地址'), 200) || (reason?.kind ?? 'unknown')
 /** 报错里只写端口，不写地址：地址可能是主人家里的，这些话她也看得到 */
 export const portOf = url => { try { return (new URL(url).port || '默认') + ' 端口' } catch { return '网址没写对' } }
 /** 工具抛的错怎么跟她说 */

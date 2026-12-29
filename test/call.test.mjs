@@ -720,6 +720,34 @@ test('她换过会话了：电话打不通，说怎么改；打到一半才换�
   await until(() => !left().length, '交完')
 })
 
+test('记录递过去等过头，后来又被删了：过一会儿再交一份；自己重试的结果，开着的网页也看得到', async t => {
+  let late
+  const expired = () => Object.assign(new Error('等太久了，她可能在忙别的。'), { expired: true })
+  const w = build(t, { answer: (text, opts) => !text.includes('打了一通电话') ? '我是大肥鱼。' : late ? '记下了。' : (late = opts.late, expired()) })
+  await w.dial()
+  w.played()
+  await w.talk('明天记得提醒我交房租')
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const turns = async () => { for (let i = 0; i < 50; i++) await new Promise(setImmediate) }
+  const sent = () => w.asked.filter(x => x.includes('打了一通电话')).length
+  w.call.hangup('a')
+  await turns()
+  assert.equal(sent(), 1)
+  t.mock.timers.tick(300_000) // 还排在她那边：不再递一份
+  await turns()
+  assert.equal(sent(), 1)
+  late(false)
+  w.moved = true
+  t.mock.timers.tick(300_000)
+  await turns()
+  assert.match(w.heard('state').at(-1).error, /还没交给平时的她.*她换过会话了/)
+  w.moved = false
+  t.mock.timers.tick(300_000)
+  await turns()
+  t.mock.timers.reset()
+  assert.deepEqual([sent(), w.heard('state').at(-1).error, w.heard('state').at(-1).handing], [2, undefined, false])
+})
+
 test('pace 里只写了键没写值：当没写；定时器里出了错只挂这一通，不往外抛', async t => {
   const w = build(t, { config: { pace: { idleMs: null, giveUpMs: null, endMs: null } } })
   assert.equal(w.call.state('a').pace.endMs, 600)
