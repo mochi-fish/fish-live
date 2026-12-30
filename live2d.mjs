@@ -106,7 +106,7 @@ export function loadModel(config, libDir) {
   return {
     cues: Object.keys(cues),
     info: {
-      id: createHash('sha256').update(dir).digest('hex').slice(0, 12), // 舞台页靠它看出换了一个
+      id: createHash('sha256').update(dir + statSync(main).mtimeMs).digest('hex').slice(0, 12), // 页面靠它看出换了一个；删了又导入同名的，也算换了
       model: 'model/' + encodeURIComponent(basename(main)), cues,
       eyes: orElse(group('EyeBlink'), ['ParamEyeLOpen', 'ParamEyeROpen']), mouth: orElse(group('LipSync'), ['ParamMouthOpenY']),
       scale: config.scale ?? 1, x: config.x ?? 0, y: config.y ?? 0,

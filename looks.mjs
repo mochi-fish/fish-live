@@ -1,6 +1,7 @@
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { open } from 'node:fs/promises'
 import { basename, dirname, extname, join } from 'node:path'
+import { saveJson } from './home.mjs'
 import { missingLibs, loadModel, TYPES } from './live2d.mjs'
 import { download } from './live2d-setup.mjs'
 
@@ -66,7 +67,7 @@ export function createLooks(directory, config, { free = () => {}, changed = () =
   function scan() {
     let dirs = []
     try { dirs = readdirSync(home, { withFileTypes: true }).filter(d => d.isDirectory()).map(d => d.name) } catch { /* 没导入过 */ }
-    mine = dirs.filter(name => !readdirSync(join(home, name)).includes(HALF)).sort()
+    mine = dirs.filter(name => { try { return !readdirSync(join(home, name)).includes(HALF) } catch { return false } }).sort()
   }
   /** 上次导到一半 DSH 就关了的，没用，清掉 */
   function tidy() {
@@ -88,15 +89,20 @@ export function createLooks(directory, config, { free = () => {}, changed = () =
   function catchUp() {
     if (!lacking || missingLibs(libDir).length) return
     try { free() } catch { return }
+    wear(using)
+  }
+  function wear(id) {
+    using = id
     load()
     changed()
   }
+  /** 换上，记住。没记住时返回一句话，写明下次会变回去 */
   function choose(id) {
-    using = id
-    mkdirSync(libDir, { recursive: true, mode: 0o700 })
-    writeFileSync(choiceFile, JSON.stringify({ use: id }), { mode: 0o600 })
-    load()
-    changed()
+    wear(id)
+    try {
+      mkdirSync(libDir, { recursive: true, mode: 0o700 })
+      saveJson(choiceFile, { use: id })
+    } catch (err) { return '换上了，但没记下来，重开 DSH 会变回去：' + err.message }
   }
 
   tidy()
@@ -160,16 +166,22 @@ export function createLooks(directory, config, { free = () => {}, changed = () =
     use(id) {
       free()
       if (!known(id)) throw new Error('没有这个形象了。')
-      choose(id)
+      const note = choose(id)
+      if (note) throw new Error(note)
     },
     /** 只删导入时抄进来的那一份 */
     drop(id) {
       if (!known(id) || !id.startsWith(MINE)) throw new Error('只能删导入的模型。')
-      if (id === using) { free(); choose(usual()) }
+      if (id === using) {
+        free()
+        wear(usual())
+        // 回到缺省的那个，不算主人选的：以后在配置里写了模型，照样用得上。删不掉也不要紧，它指着的已经没了
+        try { rmSync(choiceFile, { force: true }) } catch { /* 同上 */ }
+      }
       rmSync(join(home, id.slice(MINE.length)), { recursive: true, force: true, maxRetries: 3 })
       scan()
     },
-    /** 导入一个，接着就换上。正在播时先放着，返回写着为什么没换 */
+    /** 导入一个，接着就换上。返回 { name, note }，note 是还要告诉主人的，比如正在播、先没换 */
     async take(source) {
       const read = reader(source)
       try {
@@ -178,9 +190,8 @@ export function createLooks(directory, config, { free = () => {}, changed = () =
         try {
           const name = await unpack(read)
           scan()
-          try { free() } catch (err) { return { name, later: err.message } }
-          choose(MINE + name)
-          return { name }
+          try { free() } catch (err) { return { name, note: '还没换上：' + err.message } }
+          return { name, note: choose(MINE + name) }
         } finally { importing = false }
       } catch (err) {
         // 收完再回：半路就回，这条连接上的下一个请求会卡住

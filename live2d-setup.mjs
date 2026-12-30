@@ -16,10 +16,25 @@ const npm = [
 ]
 const CORE = 'https://cubism.live2d.com/sdk-web/cubismcore/live2dcubismcore.min.js'
 
-async function get(url) {
-  const res = await fetch(url, { signal: AbortSignal.timeout(180_000) })
-  if (!res.ok) throw new Error(`${url} 回了 ${res.status}`)
-  return Buffer.from(await res.arrayBuffer())
+/** 下一个文件。慢不要紧，一直有数据来就等着；quietMs 毫秒没动静才算断了 */
+export async function get(url, quietMs = 60_000) {
+  const stop = new AbortController()
+  let timer
+  const wait = () => {
+    clearTimeout(timer)
+    timer = setTimeout(() => stop.abort(new Error('下到一半没动静了，再点一次。')), quietMs)
+  }
+  try {
+    wait()
+    const res = await fetch(url, { signal: stop.signal })
+    if (!res.ok) throw new Error(`${url} 回了 ${res.status}`)
+    const parts = []
+    for await (const part of res.body) {
+      wait()
+      parts.push(part)
+    }
+    return Buffer.concat(parts)
+  } finally { clearTimeout(timer) }
 }
 /** 从 tar 里拿一个文件 */
 function untar(tar, name) {

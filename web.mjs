@@ -28,7 +28,7 @@ export function stageHandler(show) {
       if (!found) return json(res, 404, { error: '没有这个文件。' })
       return file(res, found.type, found.body)
     }
-    if (req.method === 'GET' && what === 'events') return stream(res, send => show.join(send, url.searchParams.has('preview')))
+    if (req.method === 'GET' && what === 'events') return stream(res, send => show.join(send, url.searchParams.has('preview'), url.searchParams.get('page')))
     if (req.method === 'GET' && what === 'audio') return sound(res, show.line(id))
     if (req.method === 'POST' && what === 'ended') {
       show.ended(id)
@@ -37,7 +37,7 @@ export function stageHandler(show) {
     if (req.method === 'POST' && what === 'drawn') {
       const body = await readJson(req, res)
       if (!body) return
-      show.drawn(url.searchParams.has('preview'), body.why)
+      show.drawn(url.searchParams.get('page'), body.why)
       return json(res, 200, {})
     }
     json(res, 404, { error: '没有这个页面。' })

@@ -8,7 +8,7 @@ import { test } from 'node:test'
 import { createContext, runInContext } from 'node:vm'
 import { gzipSync } from 'node:zlib'
 import { LIBS } from '../live2d.mjs'
-import { download } from '../live2d-setup.mjs'
+import { download, get } from '../live2d-setup.mjs'
 import { createLooks } from '../looks.mjs'
 import { createShow } from '../show.mjs'
 import { panelHandler, stageHandler } from '../web.mjs'
@@ -40,7 +40,7 @@ test('导入：抄一份、马上换上，重启以后还是它；重名的不�
   let changes = 0
   const looks = createLooks(dir, undefined, { changed: () => changes++ })
   assert.deepEqual([looks.state().using, looks.model], ['fish', undefined])
-  assert.deepEqual(await take(looks, packed({ ...MODEL, '小星/说明.txt': '用不着的不传', '小星/.DS_Store': '' })), { name: 'a' })
+  assert.deepEqual(await take(looks, packed({ ...MODEL, '小星/说明.txt': '用不着的不传', '小星/.DS_Store': '' })), { name: 'a', note: undefined })
   assert.deepEqual([looks.state().using, changes, looks.error], ['mine:a', 1, undefined])
   assert.ok(looks.model.cues.includes('开心'))
   assert.equal(looks.model.file('a.4096/t.png').body.length, 200_000)
@@ -51,12 +51,15 @@ test('导入：抄一份、马上换上，重启以后还是它；重名的不�
   assert.notEqual(looks.model.info.id, first) // 舞台页靠它看出换了一个
   assert.equal(createLooks(dir).state().using, 'mine:a 2')
   const dots = Object.fromEntries(Object.entries(MODEL).map(([k, v]) => [k.replace('a.model3', 'b. .model3'), v]))
-  assert.deepEqual(await take(looks, packed(dots)), { name: 'b' }) // Windows 上写不下「b. 」这样的文件夹
+  assert.equal((await take(looks, packed(dots))).name, 'b') // Windows 上写不下「b. 」这样的文件夹
 })
 
 test('导入：选了外面一层也找得到；没有、不止一个、旧模型，说清楚', () => {
   const deep = Object.fromEntries(Object.entries(MODEL).map(([k, v]) => ['下载/' + k, v]))
   assert.deepEqual(pickModel(chosen({ ...deep, '下载/别的/x.png': '' })).map(f => f.path), ['a.model3.json', 'a.moc3', 'a.4096/t.png'])
+  // 苹果电脑上打的压缩包，里面多一份 __MACOSX；选中的文件夹自己可以是点开头的
+  assert.equal(pickModel(chosen({ ...deep, '下载/__MACOSX/小星/._a.model3.json': '' })).length, 3)
+  assert.equal(pickModel(chosen(Object.fromEntries(Object.entries(MODEL).map(([k, v]) => [k.replace('小星', '.模型'), v])))).length, 3)
   assert.throws(() => pickModel(chosen({ '图/a.png': '' })), /没有 \.model3\.json/)
   assert.throws(() => pickModel(chosen({ '旧/a.moc': '', '旧/a.model.json': '' })), /Cubism 2/)
   assert.throws(() => pickModel(chosen({ ...MODEL, '小星/b/b.model3.json': '{}' })), /2 个模型（a、b）/)
@@ -102,7 +105,7 @@ test('换形象：播着、打着电话时不换，导入的先放着；只删�
   assert.deepEqual([looks.state().using, looks.state().list], ['config', [{ id: 'config', name: '没有这个文件夹' }]])
   assert.match(looks.error, /找不到模型/)
   busy = true
-  assert.deepEqual(await take(looks, packed(MODEL)), { name: 'a', later: '正在播' })
+  assert.deepEqual(await take(looks, packed(MODEL)), { name: 'a', note: '还没换上：正在播' })
   assert.throws(() => looks.use('mine:a'), /正在播/)
   busy = false
   looks.use('mine:a')
@@ -119,6 +122,26 @@ test('换形象：播着、打着电话时不换，导入的先放着；只删�
   assert.equal(createLooks(dir, config).state().using, 'fish')
   writeFileSync(join(dir, 'live2d', 'look.json'), '{"use":"mine:没了"}')
   assert.equal(createLooks(dir).state().using, 'fish')
+})
+
+test('选了哪个：删掉正在用的不算选了画的鱼；记不下来时照样换上，说一声', async t => {
+  const dir = temp(t)
+  libs(dir)
+  const looks = createLooks(dir)
+  await take(looks, packed(MODEL))
+  await take(looks, packed(MODEL))
+  const kept = join(dir, 'live2d', 'models', 'a')
+  looks.drop('mine:a 2')
+  assert.deepEqual([looks.state().using, looks.model], ['fish', undefined])
+  // 后来才在配置里写了模型的，用得上
+  assert.equal(createLooks(dir, { model: kept }).state().using, 'config')
+
+  mkdirSync(join(dir, 'live2d', 'look.json.tmp'))
+  assert.throws(() => looks.use('mine:a'), /换上了，但没记下来/)
+  assert.deepEqual([looks.state().using, looks.model.cues.includes('开心')], ['mine:a', true])
+  const { name, note } = await take(looks, packed(MODEL))
+  assert.deepEqual([name, looks.state().using], ['a 2', 'mine:a 2'])
+  assert.match(note, /没记下来/)
 })
 
 test('组件：没下时写明缺哪个，下好了自己换上；没下成说为什么', async t => {
@@ -178,6 +201,22 @@ test('组件：核对过才写；有一个不对就一个也不写', async t => 
   assert.deepEqual([said, readFileSync(join(dir, 'pixi.min.js'), 'utf8')], [['pixi.min.js', 'live2dcubismcore.min.js'], 'pixi'])
 })
 
+test('组件：下得慢不要紧，没动静了才断', async t => {
+  const server = createServer(async (req, res) => {
+    for (let i = 0; i < 6; i++) {
+      res.write('好')
+      await new Promise(r => setTimeout(r, 100))
+      if (req.url === '/stuck') return
+    }
+    res.end()
+  })
+  await new Promise(r => server.listen(0, '127.0.0.1', r))
+  t.after(() => { server.closeAllConnections(); server.close() })
+  const at = `http://127.0.0.1:${server.address().port}/`
+  assert.equal(String(await get(at, 400)), '好'.repeat(6)) // 总共 600 毫秒，每次只隔 100
+  await assert.rejects(get(at + 'stuck', 400), /没动静了/)
+})
+
 test('控制台和舞台页：导入、换、画不出来的原因', async t => {
   const dir = temp(t)
   libs(dir)
@@ -192,7 +231,8 @@ test('控制台和舞台页：导入、换、画不出来的原因', async t => 
   const BIN = { 'content-type': 'application/octet-stream' }
 
   const seen = []
-  const leave = show.join((type, data) => seen.push([type, data]), false)
+  const leave = show.join((type, data) => seen.push([type, data]), false, 'obs')
+  show.join(() => {}, true, 'panel')
   assert.equal((await post('panel/look-import', packed(MODEL)))[0], 415)
   assert.equal((await post('panel/look-import', packed(MODEL), { ...BIN, origin: 'http://别处'.replace('别处', 'evil.example') }))[0], 403)
   assert.deepEqual(await post('panel/look-import', raw([]), BIN), [400, { error: '文件太多了，只选模型自己的文件夹。' }])
@@ -203,17 +243,64 @@ test('控制台和舞台页：导入、换、画不出来的原因', async t => 
 
   const state = async () => (await fetch(at + 'panel/state')).json()
   assert.deepEqual([(await state()).port, (await state()).model.error], [39600, undefined])
-  await post(`stage/${show.key}/drawn`, JSON.stringify({ why: `加载不了\n${at}stage/${show.key}/model/a.4096/t.png` }))
-  assert.equal((await state()).model.error, 'OBS 里的舞台页没画出模型，先用画的鱼：加载不了 model/a.4096/t.png') // 钥匙不留在话里
-  await post(`stage/${show.key}/drawn?preview`, '{"why":"没有显卡"}')
-  await post(`stage/${show.key}/drawn`, '{}') // 画出来了
+  const drawn = (page, why) => post(`stage/${show.key}/drawn?page=${page}`, JSON.stringify({ why }))
+  // 钥匙不留在话里
+  await drawn('obs', `加载不了\n${at}stage/${show.key}/model/a.4096/t.png`)
+  assert.equal((await state()).model.error, 'OBS 里的舞台页没画出模型，先用画的鱼：加载不了 model/a.4096/t.png')
+  await drawn('obs', `连不上 ${at}stage/${show.key}`)
+  assert.ok(!(await state()).model.error.includes(show.key))
+  // 主人在浏览器里也开了一页，那页好好的：OBS 里的照样算没画出来。那页坏了、关了，也不赖到 OBS 头上
+  const other = show.join(() => {}, false, 'tab')
+  await drawn('tab')
+  assert.match((await state()).model.error, /连不上/)
+  await drawn('tab', '没有显卡')
+  await drawn('obs')
+  assert.match((await state()).model.error, /没有显卡/)
+  other()
+  assert.equal((await state()).model.error, undefined)
+  await drawn('panel', '没有显卡')
   assert.equal((await state()).model.error, '控制台里的画面没画出模型，先用画的鱼：没有显卡')
   const [code, after] = await post('panel/look-use', '{"id":"fish"}')
   assert.deepEqual([code, after.model.error, after.model.cues, seen.at(-1)[1].model], [200, undefined, [], undefined])
-  await post(`stage/${show.key}/drawn`, '{"why":"坏了"}')
+  await drawn('obs', '坏了')
   leave() // OBS 关了，那句也过时了
   assert.equal((await state()).model.error, undefined)
+  // 更新插件以前就开着的舞台页：不报是哪一页，也不会跟着换
+  show.join(() => {}, false)
+  assert.equal((await state()).model.error, undefined)
+  await post('panel/look-use', '{"id":"mine:a"}')
+  assert.match((await state()).model.error, /刷新一下/)
   assert.deepEqual((await post('panel/look-drop', '{"id":"mine:a"}'))[1].model.looks.list, [])
+})
+
+test('舞台页：换了形象整页重开；断开又连回来，没画出来的原因再报一次', () => {
+  const anything = new Proxy(function () {}, { get: (_f, k) => k === Symbol.toPrimitive ? () => 0 : k === 'children' ? [] : anything, set: () => true, apply: () => anything, construct: () => anything })
+  const heard = {}
+  const posts = []
+  const scripts = []
+  let reloads = 0
+  let tell
+  const world = createContext({
+    document: { getElementById: () => anything, createElement: () => ({}), head: { append: s => scripts.push(s) }, body: anything },
+    location: { pathname: '/fish-live/stage/k/', search: '?preview', reload: () => reloads++ }, URLSearchParams,
+    addEventListener() {}, requestAnimationFrame() {}, setTimeout, clearTimeout, innerWidth: 1920, innerHeight: 1080,
+    createPlayer: () => ({ play() {}, halt() {}, mouth: () => 0 }), startModel: (_base, _info, _mouth, report) => { tell = report; return anything },
+    EventSource: class { constructor(url) { posts.push(url) } addEventListener(type, f) { heard[type] = data => f({ data: JSON.stringify(data) }) } },
+    fetch: async (url, { body }) => { posts.push([url, JSON.parse(body)]) },
+  })
+  world.window = world
+  runInContext(/<script>([^]*)<\/script>/.exec(readFileSync(new URL('../ui/stage.html', import.meta.url), 'utf8'))[1], world)
+  const [, page] = /^\/fish-live\/stage\/k\/events\?page=(\w+)&preview$/.exec(posts.shift())
+  heard.hello({ model: { id: '1' } })
+  heard.hello({ model: { id: '1' } })
+  assert.deepEqual([scripts.length, posts, reloads], [1, [], 0]) // 还没画完，没什么好报的
+  scripts[0].onload()
+  tell('没有显卡')
+  heard.hello({ model: { id: '1' } })
+  assert.deepEqual([scripts.length, posts, reloads], [1, Array(2).fill([`/fish-live/stage/k/drawn?page=${page}`, { why: '没有显卡' }]), 0])
+  heard.hello({ model: { id: '2' } })
+  heard.hello({})
+  assert.equal(reloads, 2)
 })
 
 test('DSH 窗口里（dsh-app://）：模型的网址写全了再给画图的组件，画不出来说一声', async () => {

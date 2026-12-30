@@ -98,7 +98,7 @@ export const ttsOf = raw => {
   return Object.keys(tts).length ? tts : DEFAULTS.tts
 }
 
-export function createShow(ctx, config, directory, { open = openSession, openGame = open, stopObs = stopStream, engaged = () => false } = {}) {
+export function createShow(ctx, config, directory, { open = openSession, openGame = open, stopObs = stopStream, engaged = () => false, dressed = () => {} } = {}) {
   const c = { ...DEFAULTS, ...config }
   for (const k of Object.keys(c)) if (c[k] === null) c[k] = DEFAULTS[k] // yaml 里只写了键没写值，当没写
   c.tts = ttsOf(c.tts)
@@ -128,15 +128,17 @@ export function createShow(ctx, config, directory, { open = openSession, openGam
       if (engaged()) throw new Error('正在打电话，挂了再换形象。')
     },
     changed() {
-      undrawn = {}
-      for (const s of stages) greet(s) // 舞台页看见换了一个，会自己重开
+      for (const s of stages) {
+        s.undrawn = undefined
+        greet(s) // 舞台页看见换了一个，会自己重开
+      }
+      dressed()
     },
   })
   const cuesNow = () => looks.model?.cues ?? []
-  let undrawn = {} // 舞台页说模型画不出来：{ live: OBS 里的, preview: 控制台里的 }，写着为什么
 
   const blocked = blocker(c.blocked)
-  const stages = new Set() // 舞台页的连接：{ send, preview }
+  const stages = new Set() // 舞台页的连接：{ send, preview, page, look, undrawn }。page 是哪一页，look 是连上时的形象，undrawn 是模型没画出来的原因
   const live = () => [...stages].some(s => !s.preview)
   let phase = 'off' // off | starting | live | muted
   let error
@@ -191,9 +193,16 @@ export function createShow(ctx, config, directory, { open = openSession, openGam
   }
   const greet = s => s.send('hello', { phase, layout, model: looks.model?.info })
   /** 模型哪里不对：没加载，或者加载了、舞台页却没画出来 */
-  const troubles = () => [
-    looks.error, undrawn.live && 'OBS 里的舞台页没画出模型，先用画的鱼：' + undrawn.live, undrawn.preview && '控制台里的画面没画出模型，先用画的鱼：' + undrawn.preview,
-  ].filter(Boolean).join('　') || undefined
+  function troubles() {
+    const undrawn = preview => [...stages].find(s => Boolean(s.preview) === preview && s.undrawn)?.undrawn
+    const [live, shown] = [undrawn(false), undrawn(true)]
+    // 更新插件以前就开着的舞台页，自己连回来了，但不会报是哪一页，也不会跟着换形象
+    const old = [...stages].some(s => !s.preview && !s.page && s.look !== looks.model?.info.id)
+    return [
+      looks.error, live && 'OBS 里的舞台页没画出模型，先用画的鱼：' + live, shown && '控制台里的画面没画出模型，先用画的鱼：' + shown,
+      old && 'OBS 里的舞台页是更新插件以前打开的，不会跟着换形象。在 OBS 里把那个来源刷新一下。',
+    ].filter(Boolean).join('　') || undefined
+  }
   const broadcast = (type, data) => { for (const s of stages) s.send(type, data) }
 
   function skip(lines) {
@@ -880,18 +889,18 @@ export function createShow(ctx, config, directory, { open = openSession, openGam
     async draft(topic, edited) { await draft(topic, edited); return state() },
      stop, mute, resume, take, relayed, cue, arrange, setDemo, bili, silencer, play, order,
     async close() { quitting = true; clearTimeout(late); silencer.cancel(); await Promise.all([stop(), bili.disconnect()]); desk?.close(); trace.close() },
-    join(send, preview) {
-      const s = { send, preview }
+    join(send, preview, page) {
+      const s = { send, preview, page, look: looks.model?.info.id }
       stages.add(s)
       greet(s)
       if (voice?.current) send('line', voice.current)
-      return () => {
-        stages.delete(s)
-        if (![...stages].some(x => x.preview === preview)) delete undrawn[preview ? 'preview' : 'live'] // 页面都关了，那句报错也过时了
-      }
+      return () => stages.delete(s)
     },
-    /** 舞台页说模型画出来没有。why 是没画出来的原因，画出来了就没有。里面常有舞台页的网址，钥匙在网址里，只留文件名 */
-    drawn(preview, why) { undrawn[preview ? 'preview' : 'live'] = clean(String(why ?? '').replace(/\S*\/stage\/[^/\s]*\//g, ''), 200) || undefined },
+    /** page 那一页说模型画出来没有。why 是没画出来的原因，画出来了就没有。里面常有舞台页的网址，钥匙在网址里，只留文件名 */
+    drawn(page, why) {
+      const text = clean(String(why ?? '').replace(/\S*\/stage\/[^/\s]*\//g, '').replaceAll(key, '…'), 200) || undefined
+      for (const s of stages) if (s.page && s.page === page) s.undrawn = text
+    },
     portFailed(why) { portError = why },
     get portError() { return portError },
     asset: path => looks.model?.file(path),

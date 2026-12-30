@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { audienceOfMessage } from '@mochi-fish/audience'
 import { attach, DO, END, partialText, SAY, SHUT, TYPE } from '../attach.mjs'
+import { LIBS } from '../live2d.mjs'
 import { createShow } from '../show.mjs'
 import { serve } from '../web.mjs'
 import { mockMaicraft } from './mock-maicraft.mjs'
@@ -154,25 +155,34 @@ test('接进已有的会话：边写边念、只认工具、弹幕那轮挡别�
   assert.equal(h.cancels, 1)
 })
 
-test('换了形象：能用的表情变了，live_say 重挂一遍，次序不变；没变就不动', async () => {
+test('换了形象：在平时那条会话里开播时，live_say 里的表情跟着变，工具还是那一个；播着时不能换', async t => {
   const h = host()
-  const on = []
-  const { ctx } = await h.ctx.get('sessionController').resolveAgent().then(r => r.agent)
-  ctx.tools.register = t => { on.push(t); return () => { on.splice(on.indexOf(t), 1) } }
-  const a = attach(h.ctx, { sessionId: 's', cues: ['开心'], on: {} })
-  const [names, before] = [on.map(t => t.name), on[0]]
-  assert.match(before.description, /开心/)
-  a.dress(['开心'])
-  assert.equal(on[0], before)
-  a.dress(['摇尾巴'])
-  assert.deepEqual(on.map(t => t.name), names)
-  assert.match(on[0].description, /摇尾巴/)
-  assert.doesNotMatch(on[0].description, /开心/)
-  // 换成画的鱼，一个表情都没有
-  a.dress([])
-  assert.doesNotMatch(on[0].description, /摇尾巴/)
-  a.close()
-  assert.deepEqual(on, [])
+  const dir = mkdtempSync(join(tmpdir(), 'fish-live-'))
+  mkdirSync(join(dir, 'live2d', 'models', '小星'), { recursive: true })
+  for (const f of LIBS) writeFileSync(join(dir, 'live2d', f), '')
+  for (const [f, body] of [['a.model3.json', '{"FileReferences":{"Moc":"a.moc3","Textures":[]}}'], ['a.moc3', ''], ['摇尾巴.exp3.json', '{"Parameters":[]}']]) writeFileSync(join(dir, 'live2d', 'models', '小星', f), body)
+  let calling = false
+  let dressed = 0
+  const show = createShow(h.ctx, { session: 's', apart: false }, dir, { engaged: () => calling, dressed: () => dressed++ })
+  t.after(async () => { await show.close(); rmSync(dir, { recursive: true, force: true }) })
+  show.join(() => {}, false)
+  const say = h.tools[0]
+  const count = h.tools.length
+  calling = true
+  assert.throws(() => show.looks.use('mine:小星'), /正在打电话/)
+  calling = false
+  show.looks.use('mine:小星')
+  assert.equal(dressed, 1) // 通话页靠它知道
+  assert.doesNotMatch(say.description, /摇尾巴/) // 没开播，先不动她那条会话
+  await show.start({ handoff: '' })
+  assert.match(say.description, /\[摇尾巴\]/)
+  // 重新挂的话，她正说到一半的那一句会变成「没有这个工具」
+  assert.equal(h.tools.length, count)
+  assert.throws(() => show.looks.use('fish'), /正在播/)
+  await show.stop()
+  show.looks.use('fish')
+  await show.start({ handoff: '' })
+  assert.doesNotMatch(say.description, /摇尾巴/)
 })
 
 test('自己开的端口：三个页面都靠钥匙', async t => {

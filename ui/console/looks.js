@@ -9,7 +9,9 @@ const LICENSE = 'https://www.live2d.com/eula/live2d-proprietary-software-license
 
 /** 从选中的文件夹里挑出模型：有 .model3.json 的那一层，连同它下面用得着的文件。选了外面一层也找得到 */
 export function pickModel(files) {
+  // 点开头的、__MACOSX 里的是系统自己放的，不算。选中的文件夹自己叫什么不管
   const all = [...files].map(file => ({ file, path: file.webkitRelativePath || file.name }))
+    .filter(f => !/(?:^|\/)(?:\.|__MACOSX\/)/.test(f.path.slice(f.path.indexOf('/') + 1)))
   const mains = all.filter(f => f.path.endsWith(MAIN))
   if (!mains.length) {
     throw new Error(all.some(f => /\.(?:moc|model\.json)$/.test(f.path))
@@ -21,7 +23,7 @@ export function pickModel(files) {
     throw new Error(`里面有 ${mains.length} 个模型（${names.join('、')}${mains.length > 5 ? '…' : ''}），一次选一个的文件夹。`)
   }
   const root = mains[0].path.slice(0, mains[0].path.lastIndexOf('/') + 1)
-  return all.filter(f => f.path.startsWith(root) && WANTED.test(f.path) && !/(?:^|\/)\./.test(f.path)).map(({ file, path }) => ({ file, path: path.slice(root.length) }))
+  return all.filter(f => f.path.startsWith(root) && WANTED.test(f.path)).map(({ file, path }) => ({ file, path: path.slice(root.length) }))
 }
 
 /** 清单的长度、清单、一个接一个的文件，和 looks.mjs 的 unpack 对得上 */
@@ -43,6 +45,7 @@ export function looksBox(app) {
   let shown
   let busy = false
   let sure // 点过一次「删掉」的那个，几秒内再点一次才真删
+  let pressed // 上次点它是什么时候
   let cooling
   const list = h('div.looks', { role: 'group', 'aria-label': '用哪个形象' })
   const need = h('div.need', { hidden: true })
@@ -59,8 +62,8 @@ export function looksBox(app) {
     busy = true
     draw(app.state)
     try {
-      const { name, later } = await send(pickModel(chosen))
-      later ? toast(`「${name}」导入好了，还没换上：${later}`, true) : toast(`「${name}」导入好了。`)
+      const { name, note = '' } = await send(pickModel(chosen))
+      toast(`「${name}」导入好了。${note}`, note !== '')
     } catch (err) { toast('没导入：' + err.message, true) }
     busy = false
     draw(app.state) // 名单一秒内会跟着状态一起来
@@ -74,6 +77,10 @@ export function looksBox(app) {
       look.mine && h('button' + (gone ? '.danger' : ''), {
         type: 'button', disabled: off && on, title: off && on ? LATER : '', 'aria-label': '删掉' + look.name,
         async onclick() {
+          // 双击、按住回车会连着来好几下，隔开一会儿再点的才算
+          const quick = performance.now() - pressed < 600
+          pressed = performance.now()
+          if (gone && quick) return
           clearTimeout(cooling)
           if (gone) {
             sure = undefined
@@ -89,6 +96,7 @@ export function looksBox(app) {
 
   function draw(s) {
     const { looks } = s.model
+    if (!looks) return // 更新了插件、还没重启 DSH
     const off = s.phase !== 'off' || s.phone?.phase && s.phone.phase !== 'off'
     const working = busy || looks.importing
     const now = JSON.stringify([looks, off, working, sure])
