@@ -134,21 +134,30 @@ const player = window.createPlayer({
   requestAnimationFrame(lips)
 })()
 
-const events = new EventSource(base + 'events' + (preview ? '?preview' : ''))
+const me = Math.random().toString(36).slice(2) // 几页同时开着时，分得清是哪一页说的
+const events = new EventSource(base + 'events?page=' + me + (preview ? '&preview' : ''))
 const on = (type, f) => events.addEventListener(type, e => f(JSON.parse(e.data)))
 on('line', line => { hum?.resume(); player.play(line) })
 on('stop', player.halt)
 on('thinking', ({ on }) => { document.body.classList.toggle('thinking', on); model?.think(on) })
 on('cue', ({ name }) => act([name]))
 if (!edit) on('layout', arrange)
-let asked = false
+let dressed // 这一页打开时用的是哪个模型
+let told // 上次报的：{ why }
+/** 模型画出来没有，告诉控制台。画不出来时这里只剩画的鱼，看不出为什么 */
+const report = why => { told = { why }; fetch(base + 'drawn?page=' + me, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ why }) }).catch(() => { /* DSH 关了，回来以后会重连 */ }) }
 on('hello', ({ model: info, layout: saved }) => {
+  // 换了形象：整页重开最干净，画布、贴图都不留
+  const look = JSON.stringify(info ?? null)
+  if (dressed !== undefined && dressed !== look) return location.reload()
+  const again = dressed !== undefined
+  dressed = look
   if (saved && !edit) arrange(saved)
-  if (!info || asked) return
-  asked = true
+  if (again && told) report(told.why) // 断开过，那头不记得了
+  if (!info || again) return
   const script = document.createElement('script')
   script.src = base + 'live2d.js'
-  script.onload = () => { model = window.startModel(base, info, () => player.open); if (layout) model.arrange(roomOf(layout)) }
+  script.onload = () => { model = window.startModel(base, info, () => player.open, report); if (layout) model.arrange(roomOf(layout)) }
   document.head.append(script)
 })
 on('hide', ({ user }) => { for (const row of [...$('chat').children]) if (row.firstChild.textContent === user) row.remove() })

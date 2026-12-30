@@ -10,7 +10,7 @@ const ASSET = /^console\/([a-z]+)\.(js|css)$/
 /** 网址末尾漏了斜杠：补上，不然页面里的文件都找不到 */
 const slash = (res, key, search) => res.writeHead(302, { location: key + '/' + search }).end()
 
-/** /fish-live/stage/<钥匙>/…：页面、事件流、声音、念完了的回执。 */
+/** /fish-live/stage/<钥匙>/…：页面、事件流、声音、念完了和模型画没画出来的回执。 */
 export function stageHandler(show) {
   return async (req, res) => {
     const url = new URL(req.url, 'http://stage')
@@ -28,10 +28,16 @@ export function stageHandler(show) {
       if (!found) return json(res, 404, { error: '没有这个文件。' })
       return file(res, found.type, found.body)
     }
-    if (req.method === 'GET' && what === 'events') return stream(res, send => show.join(send, url.searchParams.has('preview')))
+    if (req.method === 'GET' && what === 'events') return stream(res, send => show.join(send, url.searchParams.has('preview'), url.searchParams.get('page')))
     if (req.method === 'GET' && what === 'audio') return sound(res, show.line(id))
     if (req.method === 'POST' && what === 'ended') {
       show.ended(id)
+      return json(res, 200, {})
+    }
+    if (req.method === 'POST' && what === 'drawn') {
+      const body = await readJson(req, res)
+      if (!body) return
+      show.drawn(url.searchParams.get('page'), body.why)
       return json(res, 200, {})
     }
     json(res, 404, { error: '没有这个页面。' })
@@ -64,7 +70,7 @@ const ON_PORT = new Set(['browse', 'phone'])
 
 /** /fish-live/panel：只有登录了的主人能用。只读的几样用 GET，参数写在网址里。 */
 export function panelHandler(show, services, port, call) {
-  const state = () => ({ ...show.state(), services: services?.state(), phone: call?.key ? { phase: call.phase } : call })
+  const state = () => ({ ...show.state(), port, services: services?.state(), phone: call?.key ? { phase: call.phase } : call })
   const visit = async path => {
     if (!port) throw new Error('要先在配置里写 port。')
     await browse(`http://127.0.0.1:${port}/${path}`)
@@ -102,6 +108,9 @@ export function panelHandler(show, services, port, call) {
     'silencer-scan': async () => { await show.silencer.scan(); return show.state() },
     'silencer-cancel': () => { show.silencer.cancel(); return show.state() },
     'silencer-forget': () => { show.silencer.forget(); return show.state() },
+    'look-use': body => { show.looks.use(body.id); return state() },
+    'look-drop': body => { show.looks.drop(body.id); return state() },
+    'look-libs': () => { show.looks.fetchLibs(); return state() },
     price: body => show.setPrice(body),
     rename: async body => { await show.archive.rename(body.show, body.title); return {} },
     'bili-save': body => { show.bili.save(body); return show.state() },
@@ -140,6 +149,11 @@ export function panelHandler(show, services, port, call) {
     const [, name, ext] = ASSET.exec(action) ?? []
     if (req.method === 'GET' && name && existsSync(new URL(`./ui/${action}`, import.meta.url))) {
       return file(res, (ext === 'js' ? 'text/javascript' : 'text/css') + '; charset=utf-8', page(action))
+    }
+    if (req.method === 'POST' && action === 'look-import') {
+      if (!sameOrigin(req)) return json(res, 403, { error: '只接受同源请求。' })
+      if (req.headers['content-type'] !== 'application/octet-stream') return json(res, 415, { error: '要传模型文件。' })
+      try { return json(res, 200, await show.looks.take(req)) } catch (err) { return json(res, 400, { error: err.message }) }
     }
     if (req.method !== 'POST' || !Object.hasOwn(actions, action)) return json(res, 404, { error: '没有这个操作。' })
     if (!sameOrigin(req)) return json(res, 403, { error: '只接受同源请求。' })

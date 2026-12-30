@@ -65,13 +65,12 @@ export function apply(ctx, config) {
     const warn = text => inner.logger?.(name).warn(text) ?? console.warn(text)
     let call
     // 语音服务一次只合成一句，直播和打电话不能同时来
-    const show = createShow(inner, config, directory, { engaged: () => call?.key !== undefined && call.phase !== 'off' })
+    const show = createShow(inner, config, directory, { engaged: () => call?.key !== undefined && call.phase !== 'off', dressed: () => call?.refresh?.() })
     inner.effect(() => () => show.close(), 'fish-live')
     if (config?.call) {
-      const { desk, cues, look } = show
       try {
         call = createCall(inner, { ...config.call, tts: { ...ttsOf(config.tts), ...given(config.call.tts) } }, join(home, 'fish-call'), {
-          desk, look: { cues, info: look }, busy: () => show.phase === 'off' ? undefined : '正在直播，下播了再打。',
+          desk: show.desk, look: { get cues() { return show.cues }, get info() { return show.look } }, busy: () => show.phase === 'off' ? undefined : '正在直播，下播了再打。',
         })
         inner.effect(() => () => call.close(), 'fish-call')
         const handler = callHandler(call, show)

@@ -247,7 +247,10 @@ $('mics').onchange = async () => {
 }
 
 let asked = false
+let worn // 这一页画的是哪个模型
 function update(next) {
+  // 换了形象：整页重开。刚挂断的那一下不重开，说过的话还要看
+  if (asked && state.phase === 'off' && next.phase === 'off' && next.model?.id !== worn) return location.reload()
   const before = state.phase
   state = next
   complain(next.error)
@@ -256,6 +259,7 @@ function update(next) {
   if (next.phase === 'off' ? before !== 'off' : !next.mine) { player.halt(); deafen() }
   if (next.model && !asked) {
     asked = true
+    worn = next.model.id
     const script = document.createElement('script')
     script.src = base + 'live2d.js'
     script.onload = () => {

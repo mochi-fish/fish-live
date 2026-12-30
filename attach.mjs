@@ -168,7 +168,7 @@ export function attach(ctx, { sessionId, cues, on, recall = [], idle = () => tru
     speak(call)?.push(more)
   }
 
-  const tool = sayTool(cues, async (args, exec) => {
+  const saying = async (args, exec) => {
     if (!round || !mine(exec.agent)) return '没念出去：现在没在直播。'
     if (round.home) return '没念出去：' + HOME_TURN
     // 群里、来客的话引起的那一轮不传，下面 speak 会说明
@@ -191,7 +191,8 @@ export function attach(ctx, { sessionId, cues, on, recall = [], idle = () => tru
     if (typeof call.out === 'string') return '没念出去：' + call.out
     if (rest) return `太长了，只念到一半，从「${[...rest].slice(0, 20).join('')}」起观众没听到。还想说就接着这里再念一次，前面的别重复。` + stray
     return error ? '排上了，但语音正出着错，在重试：' + error + ' 没念成会告诉你，先别重说。' + stray : '念出去了。' + stray
-  })
+  }
+  const tool = sayTool(cues, saying)
   const doing = doTool(async (args, exec) => {
     if (!mine(exec.agent)) return '没去做：这里不能用。'
     if (round?.home) return '没去做：' + HOME_TURN
@@ -438,6 +439,11 @@ export function attach(ctx, { sessionId, cues, on, recall = [], idle = () => tru
   return {
     get id() { return id },
     here,
+    /**
+     * 换了形象，能用的表情也换了：改写 live_say 的说明。说明一变，她那条会话的提示缓存就要重建，所以真要在那里开播了才来。
+     * 只改说明，不重新挂：宿主认的是同一个对象，她正说到一半时换掉，那一句就成了「没有这个工具」。
+     */
+    dress(next) { tool.description = sayTool(next, saying).description },
     /** 她正在忙别的（主人在跟她说话、别处来了消息） */
     get busy() { return round !== undefined },
     /** 平时那条会话接不接得上。接不上就抛，写明怎么办 */

@@ -17,6 +17,7 @@ const cues = { ...m.info.cues, ...Object.fromEntries(poses.map((p, i) => ['参�
 let send
 const show = {
   key: 'k', find() {}, ended() {}, line() {},
+  drawn(_page, why) { if (why) console.log('没画出来：' + why) },
   asset: p => m.file(p),
   lib: n => LIBS.includes(n) ? { type: 'text/javascript', body: readFileSync(join(libs, n)) } : undefined,
   join(s) { send = s; s('hello', { model: { ...m.info, cues } }); return () => {} },

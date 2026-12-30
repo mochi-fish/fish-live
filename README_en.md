@@ -180,7 +180,7 @@ Set `session`, `port` and `call: {}`, [install the transcriber](docs/call.md#装
 | [Bilibili chat](docs/danmaku.md) | Relay through Bililive_dm (recommended) or connect directly, and real silencing |
 | [Voice](docs/voice.md) | Breeze and OpenAI-format services, retries, buffering |
 | [Programs the plugin starts for you](docs/services.md) | The `services` setting: voice tunnel, OBS, Bililive_dm, games |
-| [Live2D models](docs/live2d.md) | Downloading the components, expressions and motions, your own cues |
+| [Live2D models](docs/live2d.md) | Importing a model, expressions and motions, your own cues |
 | [Minecraft](docs/minecraft.md), [RimWorld](docs/rimworld.md) | Installing the mods, how play works, known quirks |
 | [Calling her](docs/call.md) | Installing the transcriber, settings, interrupting, the briefing and notes, how long she takes to answer |
 | [Other settings and files](docs/config.md) | Persona, blocked words, pacing, and which files hold keys in plain text |

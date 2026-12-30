@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -9,6 +9,7 @@ import { createCall } from '../call/call.mjs'
 import { createEars } from '../call/ears.mjs'
 import { callHandler } from '../call/web.mjs'
 import { apply } from '../index.mjs'
+import { LIBS } from '../live2d.mjs'
 import { checkRequest, openSession } from '../session.mjs'
 import { createShow } from '../show.mjs'
 import { createVoice } from '../voice.mjs'
@@ -233,8 +234,9 @@ test('打电话和直播不能同时来；通话没配好不耽误直播', async
 })
 
 /** 真的 apply()，假的宿主：她平时那条会话一直不答，所以电话停在响铃、开播停在写开播单 */
-async function plugged(t) {
+async function plugged(t, before = () => {}) {
   const [home, fish] = [temp(t), temp(t)]
+  before(home)
   for (const [name, value] of [['DSH_HOME', home], ['DSH_FISH_HOME', fish]]) {
     const before = process.env[name]
     process.env[name] = value
@@ -293,6 +295,31 @@ test('装起来以后：响着铃不能开播，正开播不能拨号', async t 
   h.drop()
   assert.match((await starting).body.error, /没递到她眼前/)
   leave()
+})
+
+test('装起来以后：换了形象，开着的通话页马上知道；响着铃不能换', async t => {
+  const h = await plugged(t, home => {
+    const dir = join(home, 'fish-live', 'live2d')
+    mkdirSync(join(dir, 'models', 'a'), { recursive: true })
+    for (const f of LIBS) writeFileSync(join(dir, f), '')
+    writeFileSync(join(dir, 'models', 'a', 'a.model3.json'), '{"FileReferences":{"Moc":"a.moc3","Textures":[]}}')
+    writeFileSync(join(dir, 'models', 'a', 'a.moc3'), '')
+  })
+  let got = ''
+  const off = {}
+  const on = (name, f) => { off[name] = f }
+  h.routes['/fish-call'].handler({ method: 'GET', url: '/fish-call/events?seat=a', headers: {}, on }, { writeHead() {}, write(text) { got += text }, end() {}, on, once() {}, flushHeaders() {} }, { signal: { aborted: false }, principal: { kind: 'owner' } })
+  await until(() => got.includes('event: state'), '通话页连上')
+  assert.doesNotMatch(got, /a\.model3\.json/)
+  got = ''
+  assert.equal((await h.post('/fish-live/panel/look-use', { id: 'mine:a' })).code, 200)
+  assert.match(got, /a\.model3\.json/)
+  await h.post('/fish-call/dial?seat=a')
+  assert.match((await h.post('/fish-live/panel/look-use', { id: 'fish' })).body.error, /正在打电话/)
+  await until(() => h.sent.length, '请她写通话单')
+  h.drop()
+  await until(async () => (await h.post('/fish-live/panel/state', undefined, 'GET')).body.phone.phase === 'off', '没接通就挂了')
+  off.close?.()
 })
 
 test('装起来以后：播完的、打完的会话都封着，她平时那条不碰', async t => {

@@ -2,23 +2,21 @@
 
 # Live2D 模型
 
-不配就用网页里画的那条鱼。要用模型：
+不配就用网页里画的那条鱼。要用模型，在控制台「舞台和形象」里点「导入 Live2D 模型」：
 
-1. 下载三个网页组件（约 2 MB，放进 `$DSH_HOME/fish-live/live2d/`）。在终端里跑下面这句，再重启 DSH。没下好的时候，控制台的报错里有写全了路径的同一句，照抄就行。
+1. 选模型所在的文件夹，里面有 `.model3.json`（Cubism 3 以上）。下载来的是压缩包的，先解压。选了外面一层也找得到，但里面只能有一个模型。
+2. 第一次用，下面会提示还缺三个网页组件，点「接受许可，下载组件」（约 18 MB，留下 1.4 MB，放进 `$DSH_HOME/fish-live/live2d/`）。其中 Cubism Core 是 Live2D 的专有软件，用它要接受 [Live2D 的许可](https://www.live2d.com/eula/live2d-proprietary-software-license-agreement_en.html)，所以不随插件带。
 
-   ```bash
-   node "$DSH_HOME/profiles/<你的 profile>/node_modules/@mochi-fish/fish-live/live2d-setup.mjs"
-   ```
+导入好就换上了，不用重启 DSH，也不用动 OBS，开着的舞台页会自己换。模型抄了一份放在 `$DSH_HOME/fish-live/live2d/models/`，原来的文件夹不动，以后改了原来的要重新导入。导入过的都列在那里，点「用这个」换，点两下「删掉」只删抄来的那一份。正在播、正在打电话时不能换。
 
-   `$DSH_HOME` 没设过就是家目录下的 `.dsh`；从仓库装的，跑仓库里的那份。只有桌面版 DSH、没装过 Node 的，先装 [Node.js](https://nodejs.org/) 22 以上。
-
-   其中 Cubism Core 是 Live2D 的专有软件，用它要接受 [Live2D 的许可](https://www.live2d.com/eula/live2d-proprietary-software-license-agreement_en.html)，所以不随仓库分发。
-2. 在配置里写模型在哪（Cubism 3 以上，有 `.model3.json` 的那个文件夹）：
+**写在配置里**：不想抄一份，或者要改大小、自己写表情，就写 `live2d`，改了要重启 DSH。它也列在控制台上，标着「配置里写的」；控制台上选过别的，就以选的为准。
 
 ```yaml
 live2d:
   model: C:\模型\所在的文件夹
 ```
+
+下面的 `cues`、`scale`、`x`、`y` 只管配置里写的这个。导入的模型用自带的表情和标准参数拼的那些，大小和位置在画面上拖。
 
 嘴跟着正在放的声音动；平时自己眨眼、呼吸、轻轻晃，有待机动作就循环放；她在想的时候会往上看。
 
@@ -45,3 +43,11 @@ live2d:
 想先看看效果，不开播也能给每个表情截图：`test/live2d-shots.mjs`，用法写在文件开头（只在仓库里有，npm 装的包里没带）。
 
 显卡重置之类让画面丢了，舞台页会自己重画。模型出问题不影响直播：控制台会写原因，舞台页照旧用画的鱼。模型能不能用来直播，看模型自己的授权。
+
+**组件在控制台上下不了**：在终端里跑下面这句，下好以后开着控制台，会自己换上。控制台的报错里有写全了路径的同一句，照抄就行。
+
+```bash
+node "$DSH_HOME/profiles/<你的 profile>/node_modules/@mochi-fish/fish-live/live2d-setup.mjs"
+```
+
+`$DSH_HOME` 没设过就是家目录下的 `.dsh`；从仓库装的，跑仓库里的那份。没装过 Node 的，先装 [Node.js](https://nodejs.org/) 22 以上。

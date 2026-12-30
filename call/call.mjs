@@ -568,6 +568,7 @@ export function createCall(ctx, config, directory, { desk, look = { cues: [] }, 
     key, dial,
     get phase() { return call?.phase ?? 'off' },
     state,
+    refresh: status, // 换了形象：开着的通话页要重画
     hangup(seat, at) { if (own(seat)) hang(call, undefined, at); return state(seat) },
     /** 换到这个网页来接着打 */
     take(seat) {
