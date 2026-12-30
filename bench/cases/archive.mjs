@@ -56,7 +56,7 @@ async function stalled(work) {
 export async function run(mode) {
   const params = SIZES[mode]
   const dir = await past(params)
-  const [recall, stall, shows, show] = [[], [], [], []]
+  const [recall, stall, first, firstStall, shows, show] = [[], [], [], [], [], []]
   const misses = []
   const old = createArchive(dir)
   await old.recall('热身') // 文件先进系统的缓存，编译也先做完
@@ -70,6 +70,12 @@ export async function run(mode) {
   for (let i = 0; i < 10; i++) {
     const fresh = createArchive(dir) // 新的一个，什么都没读过
     let began = now()
+    firstStall.push(await stalled(() => fresh.recall(FACTS[i][1])))
+    first.push(now() - began)
+  }
+  for (let i = 0; i < 10; i++) {
+    const fresh = createArchive(dir)
+    let began = now()
     const list = await fresh.list()
     shows.push(now() - began)
     const { id } = list[1 + i % (list.length - 1)]
@@ -81,6 +87,8 @@ export async function run(mode) {
   return [
     { id: 'archive.recall', samples: recall, params },
     { id: 'archive.recall_stall', samples: stall, params },
+    { id: 'archive.recall', samples: first, params: { ...params, first: true } },
+    { id: 'archive.recall_stall', samples: firstStall, params: { ...params, first: true } },
     { id: 'archive.recall_hit', value: (1 - misses.length / FACTS.length) * 100, n: FACTS.length, params, misses },
     { id: 'archive.shows', samples: shows, params },
     { id: 'archive.show', samples: show, params },
