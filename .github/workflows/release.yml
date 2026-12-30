@@ -84,9 +84,17 @@ jobs:
         run: |
           set -euo pipefail
           node tools/release-notes.mjs "$TAG" > "$RUNNER_TEMP/notes.md"
-          if body="$(gh release view "$TAG" --json body --jq .body 2>/dev/null)"; then
+          # 版本比别的标签都新才标「最新」：给旧版本补发时不抢
+          latest=false
+          newest="$(git tag -l 'v*' --sort=v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | tail -n 1)"
+          if [ "$TAG" = "$newest" ]; then latest=true; fi
+          if body="$(gh release view "$TAG" --json body --jq .body 2>"$RUNNER_TEMP/view.err")"; then
             if [ -n "$body" ]; then echo "$TAG 已经有 Release 和正文，不动"; exit 0; fi
             gh release edit "$TAG" --notes-file "$RUNNER_TEMP/notes.md"
+          elif ! grep -qi 'release not found' "$RUNNER_TEMP/view.err"; then
+            # 网络或权限出错，不当成「没有」
+            cat "$RUNNER_TEMP/view.err" >&2
+            exit 1
           else
-            gh release create "$TAG" --verify-tag --latest --title "fish-live ${TAG#v}" --notes-file "$RUNNER_TEMP/notes.md"
+            gh release create "$TAG" --verify-tag --latest="$latest" --title "fish-live ${TAG#v}" --notes-file "$RUNNER_TEMP/notes.md"
           fi
