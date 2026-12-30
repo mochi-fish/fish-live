@@ -49,6 +49,26 @@ test('翻旧事：没变过的场记只读一次，再翻多少遍都不用重�
   assert.ok(read.length && read.every(path => path.includes(days[4])), read.join())
 })
 
+test('翻旧事：翻到一半下播了，索引也不留着', async t => {
+  const s = shelf(t)
+  for (const day of ['2026-01-01', '2026-01-02']) s.put(day, [day + ' 这天下了雨。'])
+  const read = []
+  t.mock.method(fs, 'createReadStream', (original => (path, ...rest) => { read.push(String(path)); return original(path, ...rest) })(fs.createReadStream))
+  syncBuiltinESMExports()
+  t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports() })
+  const archive = createArchive(s.dir)
+  await archive.recall('下了雨') // 统计先写好，后面读的都是给索引的
+  archive.begin('今天')
+  archive.add({ type: 'start' })
+  appendFileSync(s.path('2026-01-01'), s.row('2026-01-01', { type: 'say', text: '后来出了太阳。' }))
+  const half = archive.recall('下了雨')
+  await archive.end()
+  assert.match(await half, /下了雨/)
+  read.length = 0
+  await archive.recall('下了雨')
+  assert.equal(read.filter(path => /2026-01-0[12]/.test(path)).length, 2) // 索引真丢了，所以又读了一遍
+})
+
 test('翻旧事：场记补记了、换掉了、删掉了、多出来一场，下一次翻就是新的', async t => {
   const s = shelf(t)
   s.put('2026-01-01', ['那只猫叫年糕。', '今天就播到这里。'])

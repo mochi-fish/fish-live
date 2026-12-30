@@ -159,7 +159,7 @@ export function createArchive(directory, { keepSounds = 5 } = {}) {
   let live // 正在播的：{ id, entries, tally, title }
   const writing = new Set() // 还在写的录音
   let loaded // 最近看的那一场，翻页时不用反复读盘
-  const told = new Map() // id → 那一场她念过的话，翻旧事用。文件没变就不再读
+  let told = new Map() // id → 那一场她念过的话，翻旧事用。文件没变就不再读
   const file = id => join(dir, id + '.jsonl')
   const known = id => typeof id === 'string' && /^[\w-]+$/.test(id) && (id === live?.id || existsSync(file(id)))
   const need = id => { if (!known(id)) throw new Error('没有这一场。') }
@@ -182,7 +182,7 @@ export function createArchive(directory, { keepSounds = 5 } = {}) {
    * 一场里她念过的话。所有的句子收拾好了连成一长条 flat，ends 是每一句到哪儿为止：找字用现成的 indexOf，
    * 比一句一句拆开比快得多，也省内存。主人代说的不算
    */
-  async function toldIn(id) {
+  async function toldIn(id, told) {
     const sign = signOf(id)
     if (told.get(id)?.sign === sign) return told.get(id)
     const mine = { sign, flat: '', ends: [], texts: [], days: [] }
@@ -259,7 +259,7 @@ export function createArchive(directory, { keepSounds = 5 } = {}) {
       if (!live) return
       const { id, title, tally } = live
       live = undefined
-      told.clear() // 只有台上才翻旧事，下了播不占着内存
+      told = new Map() // 只有台上才翻旧事，下了播不占着内存。换一个新的，正翻到一半的那次不会又填回来
       await Promise.allSettled(writing)
       if (!existsSync(file(id))) return
       const m = { title, v: VERSION, size: statSync(file(id)).size, stats: tally.stats }
@@ -301,10 +301,11 @@ export function createArchive(directory, { keepSounds = 5 } = {}) {
       const pace = pacer()
       const shows = []
       const all = ids()
-      for (const id of told.keys()) if (!all.includes(id)) told.delete(id)
+      const index = told
+      for (const id of index.keys()) if (!all.includes(id)) index.delete(id)
       for (const id of want.length ? all : []) {
         // 有一场坏了不耽误看别的
-        try { if (id !== live?.id && !brief((await metaOf(id)).stats).rehearsal) shows.push(await toldIn(id)) } catch { /* 跳过 */ }
+        try { if (id !== live?.id && !brief((await metaOf(id)).stats).rehearsal) shows.push(await toldIn(id, index)) } catch { /* 跳过 */ }
         await pace()
       }
       const total = shows.reduce((n, s) => n + s.texts.length, 0)
