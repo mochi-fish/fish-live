@@ -113,21 +113,24 @@ function acting(inside, before, after, star) {
 
 const EYES = 'ωڡДдз▽△∀□◡‿﹏ᴥᴗㅂㅅㅁ◕●◉⊙≧≦╯╰╥╬﹃﹄︶︿‸˘˙‵′´｀ﾟ゜°•\u0300\u0301\u0302\u309A\u309Bಠಥಡლ๑❛❜◠◔☉✧✿｡･・￣ˊˋ⌒ᗜ＾＞＜ʘ◍⁄∠ʖ\u0361\u035c'
 /** 只由画脸的那些笔画凑成 */
-const FACE = new RegExp(`^[${EYES}\\s;:；*'"~\`^<>_＿=/\\\\|.,\\-－−#+oOTtuUvVwWxXqQnÒÓòóｏっつづノﾉシツヮー〃口人益皿艹一へεο⊂⊃」「。ง✪★☆♡♥／＼눈]+$`, 'u')
+const FACE = new RegExp(`^[${EYES}\\s;:；*'"~\`^<>_＿=/\\\\|.,\\-－−#+oOTtuUvVwWxXqQnÒÓòóｏっつづノﾉシツヘヮー〃口人益皿艹一へεο⊂⊃」「。ง✪★☆♡♥／＼눈]+$`, 'u')
 const strokes = text => [...text].filter(c => EYES.includes(c)).length
 const MOUTH = '[ω﹏▽∀дДㅂㅅㅁᴗ︿‿◡□△ε皿益口ー︶]'
 /** 两只一样的眼睛夹着一张嘴：>ω<、T▽T。平常写字不会这样，有一处就算 */
 const PAIR = new RegExp(`>\\s?${MOUTH}\\s?<|[/／]${MOUTH}[＼\\\\]|([\\^=TQOoXxUuVv;*'"~☆★艹－−-])\\s?${MOUTH}\\s?\\1`, 'u')
-const EYED = String.raw`\^[\s_.\-owvWO・･]?\^|\^_[−~-]|[−~-]_\^|>[\s_.\-owO]?<|-[_.]-|=[_.w]=|@[_.]@|;[_.]?;|\*_\*|\+_\+|→_→|←_←|눈_눈|[TQ][_.^-][TQ]|[oO0]_[oO0]|[oO]\.[oO]|[xX]_[xX]|[uU]_[uU]|[ツッシ]`
+const EYED = String.raw`\^[\s_.\-owvWO・･]?\^|\^_[−~-]|[−~-]_\^|>[\s_.\-owO]?<|-[_.]-|=[_.w]=|@[_.]@|;[_.]?;|\*_\*|\+_\+|→_→|←_←|눈_눈|[TQ][_.^-][TQ]|[oO0]_[oO0]|[oO]\.[oO]|[xX]_[xX]|[uU]_[uU]`
 const FACE_PLAIN = new RegExp(`^[\\s*;'"~=]*(?:${EYED})[\\s*;'"~=]*$`)
+/** 手柄上的键「（□ > □ > △）」、教人认的字母「（Дд）」：光有这些，没有眼睛，不是脸。从头到尾就是一样的两只眼睛夹着一张嘴的才是，「（X□X）」是三个键 */
+const KEYS = /^(?:[□△▽oOxX+/\-\s]+|(?=.*[□△▽])[□△▽oOxX+/\-\s>→＞|｜,，、]+|[ωдДзㅂㅅㅁ\s]+)$/u
 function isFace(inside) {
+  if (KEYS.test(inside)) return !/x/i.test(inside) && PAIR.exec(inside)?.[0] === inside.trim()
   if (FACE_PLAIN.test(inside)) return true
   inside = inside.replace(/(?<=[╯￣>＞]\s?)3(?=\s?[╰￣<＜])/u, 'ε') // 撅着的嘴有时写成 3
   return FACE.test(inside) && (strokes(inside) > 1 || PAIR.test(inside))
 }
 /** 脸旁边的手，和掀掉的桌子 */
-const ARM_LEFT = /(?:┬─+┬\s*ノ?\s*|[Ｏｏヽヾ＼\\¯_٩乁ლ凸╮└┌╰Σε=]+)$/u
-const ARM_RIGHT = /^(?:[ﾉ/\\／＼_¯٩۶و╯╭┘┐┛︵︴彡✧ง凸Ｏ]|[ノっつづツヅシゞ](?![\p{sc=Hiragana}\p{sc=Katakana}])|\s*[┻┳][━─]+[┻┳])+/u
+const ARM_LEFT = /(?:┬─+┬\s*ノ?\s*|[Ｏｏヽヾ＼\\¯_٩乁ლ凸╮└┌┐╰Σε=]+)$/u
+const ARM_RIGHT = /^(?:[ﾉ/\\／＼_¯٩۶و╯╭┘┐┌┛︵︴彡✧ง凸Ｏ]|[ノっつづツヅシゞ](?![\p{sc=Hiragana}\p{sc=Katakana}])|\s*[┻┳][━─]+[┻┳])+/u
 /** 用字母当手的，两只都在才算：o(╥﹏╥)o、d(^_^o)。「答案是D(≧▽≦)」的 D、「(^_^)O型血」的 O 是要说的 */
 const HANDS = /(?<![A-Za-z])(?:[oO]|m|d)$/
 /** 不带括号的。两边不能挨着字母和数，免得拆了别的词 */
@@ -136,8 +139,37 @@ const SMILE = /(?<![\w:;=(（])[:;=]['-]?(?:\)+|\(+|(?<=(?:^|[\s。，！？!?,.
 /** 用字母拼的。「有人打了个 QAQ」是在说这几个字，不能去 */
 const SPELLED = /(?<![\w\-「“"『])(?:QAQ|QwQ|QWQ|QVQ|TAT|OvO|OwO|UwU|orz|Orz|OTZ)(?=$|[^\w\-」”"』])/g
 const TOLD = /(?:[个打发刷写叫说念读是]|\b(?:a|an|the|typed?|says?|said|wrote|write))\s*$/i
-/** 是观众的名字：「谢谢 QAQ小汤圆」「OwO 这个名字的朋友」 */
-const called = (before, after) => /(?:谢谢|感谢|多谢|欢迎|恭喜|[@＠])\s*$/u.test(before) && /^\p{L}/u.test(after) || /^\s*(?:这个|那个)?(?:名字|昵称|ID|的(?!确))/u.test(after)
+const OTHER = /[。！？!?，,、；;：:…～~.\n\u0001]/
+const GREET = /(?:谢谢|感谢|多谢|欢迎|恭喜|[@＠])\s*$/u
+/** 名字里紧挨着的字和她写的对得上几个。只对上一个的不算，除非名字那边就一个字：有人叫「睡着了QAQ」，「我又输了QAQ」不是在叫 */
+const alike = (name, text) => {
+  let n = 0
+  while (n < name.length && name[n] === text[n]) n++
+  return n > 0 && n >= Math.min(2, name.length)
+}
+/**
+ * at 起的 size 个字是不是谁名字里的。整个名字就是它，或者紧挨着的前面、后面的字也和名字里的一样，或者正在谢这个人，才算：
+ * 有人叫「QAQ小汤圆」时，「QAQ小汤圆，晚上好」「恭喜 QAQ 中奖」的留着，「我好难过QAQ」「输了QAQ。小汤圆你别笑」的照样去掉
+ */
+function named(names, text, at, size) {
+  const word = text.slice(at, at + size)
+  if (!/[\p{L}\p{N}]/u.test(word)) return false // ^_^ 本来就念不出来
+  // 中间隔着的符号不看：名字是「QAQ_小汤圆」，她多半写成「QAQ小汤圆」。前面的字倒过来，好从挨着的那头比
+  const letters = s => [...s.replace(/[^\p{L}\p{N}]/gu, '')]
+  const beside = (before, after) => [letters(before).reverse(), letters(after)]
+  // 隔着句号、逗号的是另一句
+  const [before, after] = beside(text.slice(Math.max(0, at - 40), at).split(OTHER).at(-1), text.slice(at + size, at + size + 40).split(OTHER)[0])
+  const greeting = GREET.test(text.slice(0, at))
+  return names().some(name => {
+    for (let i = name.indexOf(word); i >= 0; i = name.indexOf(word, i + 1)) {
+      const [a, b] = beside(name.slice(0, i), name.slice(i + size))
+      if (greeting || !a.length && !b.length || alike(a, before) || alike(b, after)) return true
+    }
+    return false
+  })
+}
+/** 不知道有谁在的时候，看前后的字猜是不是名字：「谢谢 QAQ小汤圆」「OwO 这个名字的朋友」 */
+const called = (before, after) => GREET.test(before) && /^\p{L}/u.test(after) || /^\s*(?:这个|那个)?(?:名字|昵称|ID|的(?!确))/u.test(after)
 
 // ———— 表情符号 ————
 
@@ -184,6 +216,7 @@ export function piece(text, i, last = false) {
     if (/[\w*]/.test(before)) return
     if (i + 1 === text.length) return last ? undefined : { more: true }
     if (/[\s*\d(]/.test(text[i + 1])) return
+    if (/[)）\]%％]/.test(before) && /^(?:（|[-−－]\d)/.test(text.slice(i + 1, i + 3))) return // （1+2）*（3+4）
   }
   const [open, close] = { round: [/[(（]/, /[)）]/], square: [/[[【]/, /[\]】]/], star: [/$^/, /\*/] }[kind]
   for (let j = i + 1, deep = 1; ; j++) {
@@ -224,34 +257,70 @@ function lineOf(line, state, first) {
   return line
 }
 
+/** 算式里乘号的两边：数、字母、括号，数后面可以有百分号，前面可以有负号。中文的右括号里得是算式，「（重点）*」的不是 */
+const TIMES_LEFT = /([\w)\]]|\d[%％°²³]|[(（][\w\s.,+\-−*/×÷=^%()（）]+）)(\s*)$/
+const TIMES_RIGHT = /^(\s*)([-−－$¥￥√]{0,2}[\w(（]|\.\d)/
+const DIGIT = '\\d一二两三四五六七八九十百千万'
+/** 一个数，后面跟着单位。语气词不是单位：「满100分啦~3点见」 */
+const UPTO = new RegExp(`([${DIGIT}])\\s?((?:(?![${DIGIT}啊呀啦哦呢吧嘛哟哇了吗的哈嘿])\\p{L}){1,6})\\s*$`, 'u')
+const ONTO = new RegExp(`^\\s*(?:第|前|零下)?([${DIGIT}])[${DIGIT}.,:]*\\s?(.*)$`, 'su')
+/** 单位不一样、也说得成从几到几的：都是时间，都是长短，都是轻重 */
+const MEASURES = ['秒钟?|分钟?|刻钟|个?小时|个?钟头|天|周|个?星期|个?月|年', '毫米|厘米|分米|米|公里|千米', '克|斤|公斤|千克|吨'].map(m => [new RegExp(`^(?:${m})$`), new RegExp(`^(?:${m})`)])
+/** 「3个小时~5个小时」「三天~五天」「10分钟~1小时」。「一直~一直」「万岁~万岁」是拉长音，「赢了3把~8点继续」是两句话 */
+function ranged(before, after) {
+  const [, from, unit] = UPTO.exec(before) ?? []
+  const [, to, rest] = ONTO.exec(after) ?? []
+  if (!from || !to) return false
+  return rest.startsWith(unit) && (/\d/.test(from + to) || from !== to) || MEASURES.some(([whole, start]) => whole.test(unit) && start.test(rest))
+}
+
+/** *100*（一百）、*50%* 3 把：前面有一个去掉了的，这一个是和它配对的。后面紧跟着数和字母的不是，「半径*2*3」是在乘 */
+const closing = (all, open, at) => open >= 0 && /^[^\s*][^*\n]*(?<!\s)$/.test(all.slice(open + 1, at)) && !/[\w*]/.test(all[at + 1] ?? '')
+
 /** 剩下的排版符号。夹在字母和数中间的是算式、是名字，留着 */
-const symbols = text => text
+const symbols = (text, star = -1) => text
   // 单独一个 <div> 多半是在说这个词，成对的、换行的才是排版
   .replace(/<(b|i|u|s|em|strong|p|span|div|small|sub|sup|del|ins|mark|code|pre)>([^<>]*)<\/\1>/gi, ' $2 ').replace(/<br\s*\/?>/gi, ' ')
   .replace(/`+/g, '')
   .replace(/\*+/g, (stars, at, all) => {
-    const [, a, before] = /([\w)\]]?)(\s*)$/.exec(all.slice(0, at))
-    const [, after, b] = /^(\s*)([\w(]?)/.exec(all.slice(at + stars.length))
-    if (stars === '*' && !before && /(?<![A-Za-z\d])[A-Z]$/.test(all.slice(0, at))) return stars // A* 算法
-    return a && b && (!before === !after || /\d/.test(a) && /\d/.test(b)) ? stars : ''
+    const left = all.slice(Math.max(0, at - 60), at)
+    const right = all.slice(at + stars.length)
+    const open = star
+    star = -1
+    if (stars === '*' && closing(all, open, at)) return ''
+    if (stars === '*' && /(?<![A-Za-z\d])[A-Z]$/.test(left)) return stars // A* 算法
+    // 两个以上的多半是加重：「**重点（必看）**3 点开播」，只认紧挨着字母和数的
+    const [, a, before] = (stars === '*' ? TIMES_LEFT : /([\w)\]])(\s*)$/).exec(left) ?? []
+    const [, after, b] = (stars === '*' ? TIMES_RIGHT : /^(\s*)([\w(]|[-−－]\d)/).exec(right) ?? []
+    if (a && b && (!before === !after || /\d/.test(a) && /\d/.test(b))) return stars
+    if (stars === '*') star = at
+    return ''
   })
   .replace(/_+/g, (bar, at, all) => /[A-Za-z\d]/.test(all[at - 1] ?? '') && /[A-Za-z\d]/.test(all[at + bar.length] ?? '') ? bar : '')
   .replace(/(?<![A-Za-z])#+/g, '')
   .replace(/~+/g, (wave, at, all) => {
-    const [a, b] = [all.slice(0, at).trimEnd().at(-1) ?? '', all.slice(at + wave.length).trimStart()[0] ?? '']
+    const before = all.slice(Math.max(0, at - 60), at)
+    const after = all.slice(at + wave.length).replace(/^\s*[-−－+$¥￥]?(?=\d)/, '')
+    const [a, b] = [before.trimEnd().at(-1) ?? '', after.trimStart()[0] ?? '']
     // 3~5 天、周一~周五、~20 人，是从多少到多少、大约多少
-    if (wave === '~' && (/[\w一二两三四五六七八九十百千万年月日号点分秒度%％]/.test(a) && /[\w一二两三四五六七八九十百千万周星早上中下晚]/.test(b) || /\d/.test(b) && !/\p{L}/u.test(a))) return wave
+    if (wave === '~' && (ranged(before, after) || /[\w一二两三四五六七八九十百千万年月日号点分秒度%％]/.test(a) && /[\w一二两三四五六七八九十百千万周星早上中下晚]/.test(b) || /\d/.test(b) && !/\p{L}/u.test(a))) return wave
     return wave === '~~' ? '' : GAP // 「好呀~那我们开始」，两句别粘在一起；成对的两个是划掉的字
   })
-  .replace(/(?<!-|=)>+(?!=)/g, (sign, at, all) => /[\p{L}\p{N})）]\s*$/u.test(all.slice(0, at)) && /^\s*[\p{L}\p{N}(（-]/u.test(all.slice(at + sign.length)) || /\d/.test(all[at + 1] ?? '') ? sign : '')
+  .replace(/(?<!-|=)>+(?!=)/g, (sign, at, all) => {
+    const [before, after] = [all.slice(0, at), all.slice(at + sign.length)]
+    // 「胜率（> 60%）」左边没有数，右边有就行
+    return /[\p{L}\p{N})）\]%％°℃]\s*$/u.test(before) && /^\s*[\p{L}\p{N}(（\-−－]/u.test(after)
+      || /^[-−－]?\d/.test(after) || /[(（:：,，]\s*$/.test(before) && /^\s*[-−－]?\d/.test(after) ? sign : ''
+  })
 
 /**
  * 一段她写的 → { text: 念的字, marks: [表情标记] }。
  * cues 是她能用的标记，guess 是不认得的标记要不要猜成标记。
  * state 跨句记着两样：line 这一段是不是从行首开始，list 列表数到几了。
  * asis：主人直接让念的，字一个都不去，只去表情符号和排版。
+ * names()：这会儿她可能叫到的人，名字里的 QAQ、T_T 不是颜文字。
  */
-export function speakable(raw, { cues = [], guess = false, state = { line: true, list: 0 }, asis = false } = {}) {
+export function speakable(raw, { cues = [], guess = false, state = { line: true, list: 0 }, asis = false, names = () => [] } = {}) {
   const marks = []
   // 行首的先弄，不然列表的星号会和后面的配成一对
   const lines = raw.split('\n')
@@ -278,7 +347,8 @@ export function speakable(raw, { cues = [], guess = false, state = { line: true,
       i = found.end
       if (found.kind === 'url') out += asis ? whole : siteOf(whole)
       else if (found.kind === 'round') {
-        if (isFace(inside)) {
+        // 光一个「ツ」是在教片假名，两边都有手的才是耸肩：¯\_(ツ)_/¯
+        if (isFace(inside) || /^\s*[ツッシ]\s*$/.test(inside) && ARM_LEFT.test(out) && ARM_RIGHT.test(after)) {
           const right = ARM_RIGHT.exec(after)?.[0].length ?? /^(?:[oObmd])(?![\p{L}\p{N}])/u.exec(after)?.[0].length ?? 0
           out = out.replace(right ? HANDS : /$^/, '').replace(ARM_LEFT, '') + GAP
           i += right
@@ -299,9 +369,10 @@ export function speakable(raw, { cues = [], guess = false, state = { line: true,
     }
   }
   walk(source)
+  const calling = (all, at, size) => named(names, all, at, size) || called(all.slice(0, at), all.slice(at + size))
   const text = symbols(out
-    .replace(BARE, (face, at, all) => called(all.slice(0, at), all.slice(at + face.length)) ? face : GAP).replace(SMILE, GAP)
-    .replace(SPELLED, (word, at, all) => asis || TOLD.test(all.slice(0, at)) || called(all.slice(0, at), all.slice(at + word.length)) ? word : GAP)
+    .replace(BARE, (face, at, all) => calling(all, at, face.length) ? face : GAP).replace(SMILE, GAP)
+    .replace(SPELLED, (word, at, all) => asis || TOLD.test(all.slice(0, at)) || calling(all, at, word.length) ? word : GAP)
     .replace(/([\d*#])\uFE0F?\u20E3/gu, '$1')
     .replace(/(?<=[\d一二两三四五六七八九十]\s?)[★☆⭐]\uFE0F?(?![★☆⭐])/gu, '星')
     .replace(/(?<=比(?:了|一)?个大?)(?:[❤♥♡💕💖💗🫶]\uFE0F?)+/gu, '心')

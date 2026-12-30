@@ -54,6 +54,49 @@ test('场记：她照抄的原话里带着没念出来的动作、颜文字、�
   assert.equal(checkRecap('答应过的：\n- 送花 ←「（鞠躬）送你们一束花」', said).dropped, 1)
 })
 
+test('场记：原话里叫了名字带 QAQ 的人，也对得上；叫的时候那人还没出现过也一样', () => {
+  const wrote = '好呀（比心），QAQ小汤圆，明天一定给你唱那首歌！说定了。'
+  for (const names of [['QAQ小汤圆'], []]) {
+    const said = []
+    const s = splitter({ min: 12, max: 600, names: () => names }, line => said.push(line))
+    s.push(wrote)
+    s.end()
+    assert.equal(said.join('').includes('QAQ'), names.length > 0)
+    assert.equal(checkRecap(`答应过的：\n- 唱歌 ←「${wrote}」`, said, { names: ['甲', 'QAQ小汤圆'] }).dropped, 0)
+  }
+})
+
+test('场记：原话里带着她自己的表情标记，也对得上', () => {
+  const how = { cues: ['星星眼'], guess: true }
+  const wrote = '那就这样，[星星眼]明天给你们唱那首歌！[尾巴竖起来]说定了哦。'
+  const said = []
+  const s = splitter({ min: 12, max: 600, ...how }, line => said.push(line))
+  s.push(wrote)
+  s.end()
+  assert.equal(said.join(''), '那就这样，明天给你们唱那首歌！说定了哦。')
+  assert.equal(checkRecap(`答应过的：\n- 唱歌 ←「${wrote}」`, said, how).dropped, 0)
+})
+
+test('下播写场记：答应名字带 QAQ 的人的事，核对完还在', async t => {
+  const h = host(answers)
+  const s = stage()
+  const wrote = '好呀（比心），QAQ小汤圆，明天一定给你唱那首歌！说定了。'
+  s.open = (open => async (ctx, o) => ({
+    ...await open(ctx, o),
+    async say(turn, text) { s.said.push(text); o.on.text(turn, text.includes('你好') ? wrote : '大家好。'); o.on.end(turn, 'completed') },
+    async write() { return `答应过的：\n- 唱歌 ←「${wrote}」` },
+  }))(s.open)
+  const show = build(t, h, s)
+  await show.start({ handoff: '聊颜色' })
+  show.take({ user: 'QAQ小汤圆', text: '你好' })
+  await until(() => show.archive.live.entries.some(e => e.type === 'say' && e.text === '说定了。'), '两句都念出来')
+  assert.ok(show.archive.live.entries.some(e => e.type === 'say' && e.text.includes('QAQ小汤圆，明天')))
+  await show.stop()
+  await until(() => !show.state().recapping, '交回去')
+  assert.match(h.sent.at(-1), /- 唱歌 ←「好呀（比心），QAQ小汤圆/)
+  assert.ok(!h.sent.at(-1).includes('对不上'))
+})
+
 test('开播单动了哪儿，场记该提到谁', () => {
   assert.equal(sheetDiff('一\n二\n三', '一\n二改\n\n三\n四'), '【删】二\n【加】二改\n【加】四')
   assert.equal(sheetDiff('一\n二', '一 \n二'), '')

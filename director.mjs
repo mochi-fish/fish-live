@@ -111,12 +111,13 @@ export function createDirector({ ask, busy, backlog, blocked, now = Date.now, pa
 
   /** 攒一份礼物。同一个人在这一批里又送了同一样，加到前一份上。场记和舞台页还是一份一份的，所以不动 event */
   function hold(event, id) {
-    const [, what, num = 1] = event.text.match(GIFT)
+    const [, name, num = 1] = event.text.match(GIFT)
+    const what = name || '送了礼物' // 控制台、别的程序递来的可能没写是什么
     let same = pending.find(e => isGift(e) && e.id === id && e.user === event.user && e.what === what)
     if (!same) pending.push(same = { ...event, id, what, num: 0, yuan: 0, times: 0 })
     same.num += Number(num)
     same.yuan += event.yuan ?? 0
-    if (++same.times > 1) same.text = `${what} ×${same.num}`
+    if (++same.times > 1 || !name) same.text = same.num > 1 ? `${what} ×${same.num}` : what
   }
 
   /**

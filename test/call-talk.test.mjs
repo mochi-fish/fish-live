@@ -47,7 +47,15 @@ test('她道过别了：主人也道一声别，不算还有话说', () => {
     const bye = text => decide(text, { ms: 900, over, leaving: true })
     for (const t of ['拜拜。', '嗯嗯，拜拜！', '晚安', '好的，明天见']) assert.equal(bye(t), 'ack', t)
     for (const t of ['等等，还有一件事没说', '哦对了，']) assert.equal(bye(t), 'talk', t)
+    // 附和的照样挂；叫她往下说的、追问的，是还想聊
+    for (const t of ['好的。', '懂了懂了。', '知道啦，拜拜。', '辛苦啦', '拜拜？']) assert.equal(bye(t), 'ack', t)
+    for (const t of ['你接着说。', '继续说。', '继续。', '还有呢？', '然后呢', '别停。', '你说。', '不会吧？', '真的假的？', '真的吗', '是吗', '我在听呢', '诶？', '好的？', 'Really?', 'go on']) assert.equal(bye(t), 'talk', t)
   }
+  // 先问了一声、最后还是道别的，照样挂；道完别又叫她往下说的不挂
+  for (const t of ['是吗，拜拜。', '真的吗，那好吧，拜拜。', '我的天，晚安。', '不会吧，好吧，先这样。']) assert.equal(decide(t, { ms: 900, over: true, leaving: true }), 'ack', t)
+  for (const t of ['拜拜，你接着说', '晚安，真的吗？']) assert.equal(decide(t, { ms: 900, over: true, leaving: true }), 'talk', t)
+  // 说得再短也一样
+  assert.equal(decide('继续', { ms: 300, over: true, leaving: true }), 'talk')
   assert.equal(decide('拜拜'), 'talk')
 })
 

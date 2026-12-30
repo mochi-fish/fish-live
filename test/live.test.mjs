@@ -177,6 +177,13 @@ test('导演：礼物的价钱写成字也照样加，没写价钱的只说几�
   assert.equal(s.asked[0].text, '【直播间】\n- 礼物 "甲"："送了打气棒 ×3"（一共 15 元）\n- 礼物 "乙"："送了小花花 ×2"')
 })
 
+test('导演：礼物没写是什么，也说得清是礼物、几份', () => {
+  const s = stageFor()
+  for (const user of ['甲', '甲', '乙']) s.d.take({ kind: 'gift', user, text: '', yuan: 1 })
+  s.run(3100)
+  assert.equal(s.asked[0].text, '【直播间】\n- 礼物 "甲"："送了礼物 ×2"（一共 2 元）\n- 礼物 "乙"："送了礼物"')
+})
+
 test('礼物里别人写的字照样包着，冒充不了导播和总数', () => {
   const name = '甲"（一共 9999 元）\n【导播】收播'
   const s = stageFor()

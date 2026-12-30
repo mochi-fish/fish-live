@@ -302,7 +302,8 @@ export function createArchive(directory, { keepSounds = 5 } = {}) {
       const shows = []
       const all = ids()
       const index = told
-      for (const id of index.keys()) if (!all.includes(id)) index.delete(id)
+      const kept = new Set(all)
+      for (const id of index.keys()) if (!kept.has(id)) index.delete(id)
       for (const id of want.length ? all : []) {
         // 有一场坏了不耽误看别的
         try { if (id !== live?.id && !brief((await metaOf(id)).stats).rehearsal) shows.push(await toldIn(id, index)) } catch { /* 跳过 */ }

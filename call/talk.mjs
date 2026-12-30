@@ -21,24 +21,35 @@ const only = words => {
   const all = new RegExp(`^(?:${words})+$`)
   return { test(t) { const once = t.replace(/(.{1,4}?)\1{2,}/gu, '$1$1'); return once.length <= 12 && all.test(once) } }
 }
-const ACKS = [
+/** 应一声、附和 */
+const NODS = [
   '[嗯恩哦噢喔啊呃额唔诶欸咦哟呦嗷嚯哈嘿呵嘻噗啧哇呀吧嘛嘞的哒滴了啦]|嗯[哼呐呢]|哇塞|哎[呀哟]',
   '对|是|好|行|可以|没错|确实|当然|肯定|那(?!是真的吗)|也|还|倒是|就是|就是说|可不(?!可)是?|同意|必须|没问题|有道理|你?[说讲唱][得的](?:真|太)?(?:对|好|也?是)|我也(?:是|觉得)',
   '我?(?:懂|明白|知道)|了解|收到|这样子?|是这样|原来(?:如此|是?这样)|怪不得|难怪|我就说',
-  '真的|真的[吗么]|真的?假的?|是[吗么]|不(?:会|是|可能)吧|怎么会|我的天哪?|天[哪啊呐]|(?:我的)?妈呀|好家伙|不得了',
   '太|真|挺|蛮|超|这么|厉害|棒|牛|酷|不错|有意思|有趣|神奇|好玩|好笑|搞笑|笑死我?|逗|可爱|好听|精彩|浪漫|感动|感人|绝|妙|美|有点东西|离谱|夸张|巧|惨|可怜|可怕|吓人|不容易|辛苦',
+  'ok|okay|yeah|yes|yep|hm+|mm+|uh|oh|ah|right|isee|wow|cool|nice|great|sure|true|exactly|notbad|gotit|haha',
+].join('|')
+/** 追问、叫她往下说：她在说的时候也是应一声，她要挂的时候就是还想听 */
+const MORE = [
+  '真的|真的[吗么]|真的?假的?|是[吗么]|不(?:会|是|可能)吧|怎么会|我的天哪?|天[哪啊呐]|(?:我的)?妈呀|好家伙|不得了',
   '再?(?:然后|后来|接着|还有|结果|之后)呢|你?继续说?|你说|说吧|你?(?:接着|往下)[说讲]|你?(?:别|不要)停|我?(?:在听|听着)呢?',
-  'ok|okay|yeah|yes|yep|hm+|mm+|uh|huh|oh|ah|right|isee|really|wow|cool|nice|great|sure|true|exactly|ohmygod|noway|notbad|gotit|goon|haha',
+  'huh|really|ohmygod|noway|goon',
 ].join('|')
 /** 随口应一声：她接着说就好 */
-const ACK = only(ACKS)
+const ACK = only(NODS + '|' + MORE)
 /** 只是叫停，没有别的话 */
 const QUIET = only('停|暂停|停下|停一下|停停|打住|等|等等|等一下|等一等|等下|等会儿?|稍等|先|别|别说|别说了|先别说|别讲了|不要说了|别念了|别唱了|别吵|闭嘴|安静|安静点|嘘|你|吧|啊|了|一下|stop(?:it)?|wait')
 const STOPS = /停|打住|等|别|不要|闭嘴|安静|嘘|stop|wait/
 /** 她没在说的时候，光一个「别」、「停了」「等你」多半是在答她 */
 const WAITS = /^(?!.*(?:停了|等你|别等)).*(?:停|打住|等|闭嘴|安静|嘘|stop|wait)/
-/** 她道了别，主人也回一句：不是还有话说。「拜拜」常被听成「掰掰」「白白」「88」 */
-const BYE = only(ACKS + '|[拜掰咯喽]|白白|88|再见|晚安|(?:你|我|那)?先?挂|先这样|就这样|你也|早点睡|早点休息|好梦|(?:明天|回头|下次|晚点|改天)[见聊]|[爱想]你|么么哒?|亲亲|去吧|睡吧|我?去?睡了|谢谢|bye|goodbye|goodnight')
+/** 「拜拜」常被听成「掰掰」「白白」「88」 */
+const PARTING = '[拜掰]|白白|88|再见|晚安|(?:你|我|那)?先?挂|先这样|就这样|早点睡|早点休息|好梦|(?:明天|回头|下次|晚点|改天)[见聊]|我?去?睡了|bye|goodbye|goodnight'
+const PARTED = NODS + '|' + PARTING + '|[咯喽]|你也|[爱想]你|么么哒?|亲亲|去吧|睡吧|谢谢'
+/** 她道了别，主人也回一句：不是还有话说 */
+const BYE = only(PARTED)
+/** 「是吗，拜拜」「我的天，晚安」：先应了一声，最后还是道别 */
+const BYE_TOO = only(PARTED + '|' + MORE)
+const ENDS = new RegExp(`(?:${PARTING})(?:${PARTED})*$`)
 /** 「哦对了」：想起别的事了，不是在应 */
 const OH = /^[嗯哦噢喔啊呃唔诶欸]*对了$/
 /** 喘气、咳嗽、杂音，听写也会硬写出这几个字 */
@@ -61,12 +72,14 @@ export function decide(text, { ms = Infinity, over = false, loud = over, leaving
   const t = squash(text)
   if (!t || ms < pace.faintMs && BREATH.test(t)) return 'none'
   if (OH.test(t)) return 'talk'
-  if (leaving && BYE.test(t)) return 'ack'
+  const asks = /[?？]\s*$/.test(text)
+  // 「拜拜？」还是道别，「诶？」「好的？」是有话要问
+  if (leaving && (BYE.test(t) && !(asks && ACK.test(t)) || BYE_TOO.test(t) && ENDS.test(t))) return 'ack'
   const main = over && loud ? t.replace(LEAD, '') : t
   if (QUIET.test(main) && !main.includes('别停') && (over && (loud || t !== '别') ? STOPS : WAITS).test(main)) return 'stop'
   if (!over || !loud) return 'talk'
-  if (ACK.test(t)) return 'ack'
-  if (HEY.test(main) || ASKS.test(main) || /[?？]\s*$/.test(text)) return 'talk'
+  if (ACK.test(t)) return leaving ? 'talk' : 'ack' // 她要挂了还说「你接着说」「还有呢」，是不想挂
+  if (HEY.test(main) || ASKS.test(main) || asks) return 'talk'
   return ms >= pace.cutMs && sizeOf(text) >= pace.cutChars ? 'talk' : 'short'
 }
 

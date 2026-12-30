@@ -61,7 +61,7 @@ function fullStop(text, i, last) {
 /**
  * 边生成边切句，emit(句子, [标记])。凑够 min 个字才切，太碎的话声音会一顿一顿；第一句只要 first 个，早点出声；
  * 一口气很长还没有句号的，在逗号那里断。整轮最多 max 个字，到了就停在上一个完整的句子，end() 返回后面没切出来的。order(内容) 收她写给游戏那面的话，说满了字数也照收。
- * 句子出来以前去掉不该念的，见 speech.mjs；cues、guess、asis 也是它的。
+ * 句子出来以前去掉不该念的，见 speech.mjs；cues、guess、asis、names 也是它的。
  */
 export function splitter({ min, max, first = min, ...how }, emit, order = () => {}) {
   let raw = '' // 还没摘干净的

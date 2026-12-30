@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
+import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -41,6 +42,39 @@ test('念之前：动作、神态、表情符号、颜文字不念', () => {
 test('念之前：常见的颜文字都认得，括号里的算式、单位、代码不当成脸', () => {
   for (const face of ['(>﹏<)', '(^ω^)', '(TωT)', '(*￣︶￣)', '(=^･ω･^=)', '(→_→)', '(눈_눈)', '(╯3╰)', '(ノ=Д=)ノ┻━┻', '┬─┬ ノ( ゜-゜ノ)', 'ʕ•ᴥ•ʔ', 'Σ(°△°|||)︴', '(o゜▽゜)o☆', '(-_-;)']) assert.equal(heard(`好呀${face} 走吧。`), '好呀 走吧。', face)
   kept('角度是（-5°）。', '坐标 (0°,0°)。', '（△）这个符号怎么念？', '(-3-) 是第三页。', '写成 (x, y) 就行。', '走法是（→）再（↑）。')
+})
+
+test('念之前：括号里是手柄上的键、教人认的字母和片假名，照念；真的颜文字还是去掉', () => {
+  kept(
+    '连招是（□□△），记住了吗？', '同时按（△□）就能放大招。', '（□△）这两个键一起按。', '先按（X□△），再按（□+△）。',
+    '连招是（□-□-△），记住了吗？', '先按（□,□,△），再按（□|△）。', '然后是（X□X）。',
+    '片假名（ツ）和（シ）很像。', '这个字是（シ）。', '（ツ）/（シ）分得清吗？', '俄语字母（Дд），韩文（ㅂㅅ）。',
+  )
+  for (const face of ['¯\\_(ツ)_/¯', '¯\\_(シ)_/¯', '(□ω□)', '(O□O)', '(-△-)', '(T△T)', '(/□\\)', '(□.□)', '(o.o)', '¯\\_( ツ )_/¯', '┐(ツ)┌', '┐(￣ヘ￣)┌']) assert.equal(heard(`好呀${face} 走吧。`), '好呀 走吧。', face)
+})
+
+test('念之前：知道有谁在，名字里的 QAQ、T_T 就照念；不是名字的照样去掉', () => {
+  const names = () => ['QAQ小汤圆', '小明QAQ', 'QAQ_小鱼_2020', 'T_T小鱼', '甲']
+  const same = (list, names) => { for (const text of list) assert.equal(heard(text, { min: 999, names }), text) }
+  same([
+    'QAQ小汤圆，晚上好呀！', '小明QAQ，欢迎回来。', 'QAQ小汤圆问今天玩什么？', 'T_T小鱼，你来啦。',
+    'QAQ小鱼，晚上好。', // 名字没叫全
+    '恭喜 QAQ 中奖。', '谢谢 QAQ！', // 正在谢的，多半是叫人
+  ], names)
+  // 整个名字就是这几个字母
+  same(['欢迎新舰长 OwO！', '刷礼物的有：QAQ、小鱼、TAT。', 'orz大佬，晚上好。', 'T_T，晚上好。'], () => ['OwO', 'QAQ', 'TAT', 'orz大佬', 'T_T'])
+  for (const [text, want] of [
+    ['我好难过QAQ。', '我好难过。'],
+    ['又被怪打死了 QAQ 我的装备啊。', '又被怪打死了 我的装备啊。'],
+    ['又掉下去了 T_T 好气。', '又掉下去了 好气。'],
+    ['QAQ小汤圆，我好难过QAQ。', 'QAQ小汤圆，我好难过。'],
+    ['又输了QAQ。小汤圆你别笑我！', '又输了。小汤圆你别笑我！'], // 隔着句号，是另一句
+    ['呜呜QAQ，小汤圆你怎么才来。', '呜呜，小汤圆你怎么才来。'],
+  ]) assert.equal(heard(text, { names }), want, text)
+  // 名字以「了QAQ」结尾的人来过，「……了QAQ」还是在哭
+  const asleep = { names: () => ['睡着了QAQ'] }
+  same(['睡着了QAQ，晚上好。'], asleep.names)
+  assert.equal(heard('我又输了QAQ，今天又熬夜了QAQ。', asleep), '我又输了，今天又熬夜了。')
 })
 
 test('念之前：括号里是正经话、是在说这个动作、有一个字不认得，都照念', () => {
@@ -112,6 +146,32 @@ test('念之前：时间、比分、算式、名字和代码里的符号，一�
   )
 })
 
+test('念之前：算式带中文括号、负号、百分号，从几到几带单位、带负号，也一个不动', () => {
+  kept(
+    '所以是 2*（3+4）=14，对吧。', '（1+2）*3=9。', '（1+2）*（3+4）*5 等于 105。', '（（1+2）*3）*4=36。',
+    '3*-2 等于 -6，3 * -2 也是。', '（1+2）*-3*2 等于 -18。', '50%*2 就是全部。', '2**-1 是一半。', '一共 3*$5。',
+    '胜率 60% > 50%，稳了。', '30℃ > 20℃。', '要够（> 60%）才行。', '-5 > -10，5 > -3。',
+    '今天气温 -10~-5 度。', '20岁~30岁都行。', '100元~200元，3公斤~5公斤。', '10分钟~1小时，3个小时~5个小时。', '第3章~第5章。', '三天~五天，十岁~二十岁。',
+    '前3名~前10名都有。', '零下5度~零下10度。', '500克~1公斤，800米~2公里。',
+  )
+  for (const [text, want] of [
+    ['**重点（必看）**3点开播，第*2*名。', '重点（必看）3点开播，第2名。'],
+    ['*（重点）*3点开播。', '（重点）3点开播。'],
+    ['（笑）*挥手*我来啦。', '我来啦。'],
+    ['满100分啦~3点见。', '满100分啦 3点见。'],
+    ['等一下~一会儿就来。', '等一下 一会儿就来。'],
+    // 拉长音、说完一句的 ~，两边碰巧是数
+    ['我会一直~一直陪着大家的！万岁~万岁！', '我会一直 一直陪着大家的！万岁 万岁！'],
+    ['一起加油~一起加油，一个~一个来。', '一起加油 一起加油，一个 一个来。'],
+    ['今天赢了3把~8点继续！', '今天赢了3把 8点继续！'],
+    ['谢谢你的10个~5分钟后抽奖。', '谢谢你的10个 5分钟后抽奖。'],
+    // 加重一个数，后面跟着括号、数
+    ['今天第 *100*（一百）场，选*2*（攻击）。', '今天第 100（一百）场，选2（攻击）。'],
+    ['胜率 *50%* 3 把。', '胜率 50% 3 把。'],
+    ['半径*2 是直径，5元*3 是15元。', '半径2 是直径，5元3 是15元。'], // 夹着汉字的分不清是不是加重，说明里写了
+  ]) assert.equal(heard(text, { min: 999 }), want, text)
+})
+
 test('念之前：网址只念网站名，自己机器上的不念；列表的号码照念', () => {
   assert.equal(heard('攻略在 https://example.com/a/b?id=3&from=live 了，慢慢看。'), '攻略在 example.com 了，慢慢看。')
   assert.equal(heard('我查了[更新日志](https://example.com/log)，改了。'), '我查了更新日志，改了。')
@@ -139,7 +199,7 @@ test('切句：一口气说很长没有句号，在逗号那里断；快到字�
 test('念之前：模型一截一截怎么给，念出来都一样', () => {
   let seed = 7
   const next = n => (seed = seed * 48271 % 2147483647) % n
-  for (const text of ['在 https://example.com/a?b=1! 看(｡･ω･｡)ﾉ 吧。', '*歪头*\n1. 挖矿（真的）\n2. (sighs) 钓鱼 :) 好。', '好累~~(´-ω-`) 3*4 是 12（笑）。', '[开心]Hi. We go（点头）！www.example.org/x。']) {
+  for (const text of ['在 https://example.com/a?b=1! 看(｡･ω･｡)ﾉ 吧。', '*歪头*\n1. 挖矿（真的）\n2. (sighs) 钓鱼 :) 好。', '好累~~(´-ω-`) 3*4 是 12（笑）。', '[开心]Hi. We go（点头）！www.example.org/x。', '（1+2）*-3*2，2*（3+4）*5！-10~-5 度，¯\\_(ツ)_/¯（ツ）。']) {
     const whole = say(text, { cues: ['开心'] })
     for (let i = 0; i < 50; i++) {
       const parts = []
@@ -199,4 +259,35 @@ test('台上：字幕是收拾过的字；主人让照念的不改', async t => 
   show.speak('（鞠躬）谢谢大家。')
   for (let i = 0; i < 300 && shown.length < 2; i++) await new Promise(r => setTimeout(r, 10))
   assert.deepEqual(shown.sort(), ['这个我不会，看 example.com 吧。', '（鞠躬）谢谢大家。'].sort()) // 主人的插在前面
+})
+
+test('台上：发弹幕、送礼物、在公屏说话的人，名字里的 QAQ 念的和字幕上都留着', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'fish-live-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const voiced = []
+  const server = createServer(async (req, res) => {
+    let body = ''
+    for await (const part of req) body += part
+    if (body) voiced.push(JSON.parse(body).input)
+    res.writeHead(200, { 'content-type': 'audio/pcm' })
+    res.end(Buffer.alloc(4800))
+  })
+  await new Promise(r => server.listen(0, '127.0.0.1', r))
+  t.after(() => { server.closeAllConnections(); server.close() })
+  const shown = []
+  let on
+  const show = createShow({}, { tts: { engine: 'openai', url: `http://127.0.0.1:${server.address().port}` }, minSentence: 2 }, dir, { open: async (_ctx, o) => { on = o.on; return { id: 's', async say() {}, async cancel() {}, async close() {} } } })
+  t.after(() => show.close())
+  show.join((type, d) => { if (type === 'line') { shown.push(d.text); setTimeout(() => show.ended(d.id), 5) } }, false)
+  await show.start({ handoff: '随便聊聊', confirm: true })
+  show.take({ kind: 'chat', user: 'QAQ小汤圆', text: '晚上好' })
+  show.take({ kind: 'gift', user: '小明QAQ', text: '送了小花花 ×1', yuan: 1 })
+  show.take({ kind: 'mc', user: 'TAT', text: '一起挖矿' })
+  const said = ['QAQ小汤圆，晚上好呀！', '小明QAQ，谢谢你的小花花。', 'TAT，走，挖矿去。']
+  on.text(1, said.join('') + '我好难过QAQ。')
+  on.end(1, 'completed')
+  const want = [...said, '我好难过。']
+  for (let i = 0; i < 500 && shown.length < want.length; i++) await new Promise(r => setTimeout(r, 10))
+  assert.deepEqual(shown, want)
+  assert.deepEqual(voiced, want)
 })

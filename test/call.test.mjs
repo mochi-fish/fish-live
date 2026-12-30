@@ -540,6 +540,26 @@ test('主人回一句「掰掰」「好嘞拜拜」也是道别，照样念完�
   }
 })
 
+test('她正道别，主人叫她接着说、追问一句：不挂，把话递给她；念到一半、快念完时都一样', async t => {
+  for (const ms of [300, 1800]) {
+    for (const text of ['你接着说。', '继续说。', '还有呢？', '别停。', '真的假的？', '不会吧？']) {
+      const w = build(t)
+      await w.dial()
+      w.played()
+      await w.talk('先这样，拜拜')
+      w.use(HANG, { say: '好，拜拜主人，早点睡哦。' })
+      w.end()
+      const line = await w.line('好，拜拜主人，早点睡哦。')
+      assert.deepEqual(await w.talk(text, { at: { id: line.id, ms } }), { what: 'talk' }, text + ms)
+      w.played()
+      await until(() => w.said.length === 3, '递给她')
+      assert.match(w.said[2], new RegExp(`电话还没挂[\\s\\S]*${text}$`))
+      await delay(30)
+      assert.equal(w.call.phase, 'live', text + ms)
+    }
+  }
+})
+
 test('主人插了句短的，她还不知道就决定挂了：道完别先不挂，把那句递给她', async t => {
   for (const [first, told] of [['好的呀，那我就不拉着你说话了。', /电话还没挂[^\n]*\n【通话】[^\n]*「没带钥匙。」/], ['你家的大门锁好了没有呀？', /电话还没挂[^\n]*\n没带钥匙。$/]]) {
     const w = build(t)

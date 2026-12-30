@@ -193,9 +193,15 @@ export function createShow(ctx, config, directory, { open = openSession, openGam
     skip(voice.cut(1))
   }
 
+  /** 方括号里哪些是标记、不念 */
+  const marked = () => ({ cues: [NEXT, '平常', ...model?.cues ?? []], guess: model?.cues.length > 0 })
+
   /** 她这一次开口：切句、挡敏感词、排队。[游戏：…] 总不念；另开的会话没有工具，靠它派活 */
   function speaker(priority, reply, { max = c.maxReply ?? (desk ? 600 : 150), asis } = {}) {
-    return splitter({ min: c.minSentence, max, asis, cues: [NEXT, '平常', ...model?.cues ?? []], guess: model?.cues.length > 0 }, (sentence, marks) => {
+    return splitter({
+      min: c.minSentence, max, asis, ...marked(),
+      names: () => seen.map(p => p.user), // 递给她的弹幕、礼物、公屏里的名字都在这里，进房的不报名字
+    }, (sentence, marks) => {
       if (marks.includes(NEXT) && jumped !== reply) { jumped = reply; enter(rundown.next(), 'her') }
       if (blocked(sentence)) return record({ type: 'blocked' })
       if (reply === stale) return skip([sentence])
@@ -442,7 +448,9 @@ export function createShow(ctx, config, directory, { open = openSession, openGam
       if (!said.length) return carry.drop(show.id)
       if (!stage.dirty) {
         const guests = guestsOf(show.entries)
-        const wrote = checkRecap(await stage.write(recapText(guests, said), 180_000), said)
+        // 她可能叫到的人都算，公屏上的也在内，比 guests 多
+        const names = [...new Set(show.entries.filter(e => e.type === 'event' && e.user).map(e => e.user))]
+        const wrote = checkRecap(await stage.write(recapText(guests, said), 180_000), said, { names, ...marked() })
         carry.put(show.id, { ...wrote, missed: guests.filter(name => !wrote.text.includes(name)) })
       }
     } catch { /* 没写成：交的时候拿念过的话顶上 */ } finally { await stage.close() }
