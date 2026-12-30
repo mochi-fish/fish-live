@@ -390,6 +390,76 @@ test('语音断一下自动重试，先后不乱；一直不行才放弃，并�
   assert.deepEqual([lost, dead.count.failed, dead.backlog], [['没人听见'], 1, 0])
 })
 
+/** 一个能装坏的语音服务。how(句子, 第几次) 返回怎么答：数字是状态码，'hang' 是收下了不吭声，'drop' 是断开，不返回就好好答。敲门的 GET 句子是空的 */
+async function flaky(t, how) {
+  const asked = [] // 每次送来的：{ text, at }
+  const url = await listen(t, async (req, res) => {
+    let body = ''
+    for await (const c of req) body += c
+    const text = body && JSON.parse(body).input
+    asked.push({ text, at: performance.now() })
+    const what = await how(text, asked.filter(a => a.text === text).length)
+    if (what === 'hang') return
+    if (what === 'drop') return req.socket.destroy()
+    if (Array.isArray(what)) { res.writeHead(...what); return res.end() }
+    if (!text) { res.writeHead(405); return res.end() }
+    res.writeHead(200, { 'content-type': 'audio/pcm' })
+    res.end(Buffer.alloc(4800))
+  })
+  const lines = []
+  const lost = []
+  const voice = options => {
+    const v = createVoice({ tts: { engine: 'openai', url }, lost: s => lost.push(s), emit: (type, d) => { if (type === 'line') { lines.push(d.text); setTimeout(() => v.ended(d.id), 5) } }, ...options })
+    t.after(() => v.clear())
+    return v
+  }
+  return { asked, lines, lost, voice, times: text => asked.filter(a => a.text === text).length }
+}
+
+test('语音断了一阵又好了：最多隔两秒就再试，每句只念一遍，先后不乱', async t => {
+  const f = await flaky(t, (text, n) => text === '一' && n <= 2 ? [503] : undefined)
+  const from = performance.now()
+  const v = f.voice()
+  for (const s of ['一', '二', '三']) v.add(s)
+  await until(() => f.lines.length === 3, '都念完')
+  assert.ok(performance.now() - from < 2500, '断了两次就等了 ' + (performance.now() - from)) // 以前是 1 + 2 秒
+  assert.deepEqual([f.lines, f.lost], [['一', '二', '三'], []])
+  assert.deepEqual([f.times('一'), f.times('二')], [3, 1])
+})
+
+test('语音服务说太挤了、写明了等多久的，听它的', async t => {
+  const f = await flaky(t, (text, n) => n === 1 ? text === '挤' ? [429] : [503, { 'retry-after': '1' }] : undefined)
+  f.voice().add('挤')
+  f.voice().add('等')
+  await until(() => f.lines.length === 2, '念完')
+  for (const text of ['挤', '等']) {
+    const [a, b] = f.asked.filter(x => x.text === text)
+    assert.ok(b.at - a.at > 950, text + ' 只隔了 ' + (b.at - a.at))
+  }
+})
+
+test('语音的连接断了，一直没有回音：不干等，重新送一遍；平时就慢的不算断', async t => {
+  const f = await flaky(t, async (text, n) => {
+    if (text === '断' && n === 1) return 'hang'
+    if (text.startsWith('慢')) await delay(150)
+  })
+  const quick = f.voice({ hangMs: 50 })
+  for (const s of ['好', '断', '后面的']) quick.add(s)
+  await until(() => f.lines.length === 3, '接着念')
+  assert.deepEqual([f.lines, f.lost], [['好', '断', '后面的'], []])
+  const slow = f.voice({ hangMs: 50 })
+  for (const s of ['慢一', '慢二', '慢三']) slow.add(s)
+  await until(() => f.lines.length === 6, '慢的也念完')
+  assert.deepEqual(['慢一', '慢二', '慢三'].map(f.times), [1, 1, 1])
+})
+
+test('语音服务根本没人答话时，先空着手敲门，有人应了才把整句送过去', async t => {
+  const f = await flaky(t, (text, n) => n === 1 ? 'drop' : undefined)
+  f.voice().add('喂')
+  await until(() => f.lines.length, '念出来')
+  assert.deepEqual(f.asked.map(a => a.text), ['喂', '', '', '喂'])
+})
+
 test('没念成的话，下次递话时告诉她是哪几句，只说一次', async t => {
   let down = false
   const url = await listen(t, (req, res) => { if (down) { res.writeHead(503); return res.end() } res.writeHead(200, { 'content-type': 'audio/pcm' }); res.end(Buffer.alloc(4800)) })

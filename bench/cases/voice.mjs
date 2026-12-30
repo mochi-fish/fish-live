@@ -9,6 +9,7 @@ import { listen, now, openStage, startTts } from '../fakes.mjs'
 export const cases = {
   'voice.intact': { title: '语音服务四次坏一次：每句都按次序念一遍，实在念不成的都报了', floor: 100 },
   'voice.recover': { title: '语音服务断了一阵，好了以后又过多久才出声', unit: 'ms', noise: 300 },
+  'voice.knocks': { title: '语音服务断着的时候，一共去试了几次', unit: '次', noise: 3 },
   'voice.lead': { title: '第一块声音来了以后，攒多久才开始放', unit: 'ms', noise: 60 },
   'voice.stall': { title: '一句话念到一半断断续续，一共停了多久', unit: 'ms', noise: 60 },
 }
@@ -80,7 +81,8 @@ async function outage(ms) {
   const q = await setup({ tts: { fault: () => now() < back ? '503' : undefined }, playMs: 0 })
   try {
     q.voice.add('断线的时候想说的这一句话。')
-    return (await q.stage.heard('断线的时候想说的这一句话。')).firstAt - back
+    const { firstAt } = await q.stage.heard('断线的时候想说的这一句话。')
+    return { late: firstAt - back, knocks: q.log.get('断线的时候想说的这一句话。').tries - 1 }
   } finally { q.close() }
 }
 
@@ -105,7 +107,8 @@ export async function run(mode) {
   ])
   return [
     { id: 'voice.intact', value: intact.reduce((a, b) => a + b, 0) / queues * 100, n: queues * replies * 3 },
-    { id: 'voice.recover', samples: recover, params: { longest: outages.at(-1) } },
+    { id: 'voice.recover', samples: recover.map(x => x.late), params: { longest: outages.at(-1) } },
+    { id: 'voice.knocks', samples: [recover.at(-1).knocks], params: { down: outages.at(-1) } },
     ...speeds.flatMap((speed, i) => [
       { id: 'voice.lead', samples: slow[i].map(x => x.lead), params: { slow: speed } },
       { id: 'voice.stall', samples: slow[i].map(x => x.stall), params: { slow: speed } },

@@ -81,7 +81,7 @@ export function synthesize(text, tts, signal) {
     if (!res.ok) {
       await res.body?.cancel()
       // 4xx 是这句话或配置不对，再试也一样
-      throw Object.assign(new Error('语音服务回了 ' + res.status), { hopeless: res.status >= 400 && res.status < 500 && ![408, 409, 429].includes(res.status) })
+      throw Object.assign(new Error('语音服务回了 ' + res.status), { crowded: res.status === 429, after: Number(res.headers.get('retry-after')) * 1000 || 0, hopeless: res.status >= 400 && res.status < 500 && ![408, 409, 429].includes(res.status) })
     }
     const type = res.headers.get('content-type') ?? ''
     if (!/^(audio\/|application\/octet-stream)/i.test(type)) {
@@ -94,10 +94,10 @@ export function synthesize(text, tts, signal) {
 }
 
 /** 开播前看一眼语音服务在不在。只要有人答话就算在，答什么都行。 */
-export async function reachable(tts) {
+export async function reachable(tts, { signal, ms = 5000 } = {}) {
   if (tts.engine === 'beep') return
   try {
-    const res = await fetch(tts.url, { signal: AbortSignal.timeout(5000) })
+    const res = await fetch(tts.url, { signal: AbortSignal.any([AbortSignal.timeout(ms), ...signal ? [signal] : []]) })
     await res.body?.cancel()
   } catch {
     throw new Error('连不上语音服务。看看语音服务和通到它的隧道开着没有。')
@@ -109,8 +109,9 @@ export async function reachable(tts) {
  * 排队时就先合成，所以句与句之间不用等。一次回复的几句连着念，两次回复之间至少隔 gapMs。
  * keep(一句) 在它念完时叫一次，声音是完整的。
  * 没合成出来就隔一会儿再试，试满 retryMs 才放弃。没念成的都告诉 lost(文字)。隧道断了重连要几秒，后面的句子等着，先后不乱。
+ * 平时答得快，这回过了 hangMs 还一声不响，就当这条连接断了，重新送一遍。
  */
-export function createVoice({ tts, emit, lost = () => {}, keep = () => {}, gapMs = 0, retryMs = 30_000, now = Date.now, max = 60, ttlMs = 180_000, synthMs = 60_000 }) {
+export function createVoice({ tts, emit, lost = () => {}, keep = () => {}, gapMs = 0, retryMs = 30_000, now = Date.now, max = 60, ttlMs = 180_000, synthMs = 60_000, hangMs = 10_000 }) {
   let queue = []
   let playing
   let working // 正在合成的那句。被挤掉的也算，等它真的收了尾才合成下一句
@@ -118,6 +119,8 @@ export function createVoice({ tts, emit, lost = () => {}, keep = () => {}, gapMs
   let onAir // 最近念的是哪一次回复
   let endedAt = -Infinity
   let held = false // 先别念下一句：对方在说话
+  let down // 语音服务从 since 起一直没答成，试了 tries 次，上次是 at。跨句记着：上一句放弃了，下一句接着这个节奏试，不从头猛敲
+  let quick = [] // 最近几句，平均一个字等了多少毫秒才来第一块声音
   const count = { spoken: 0, dropped: 0, failed: 0 }
   const stats = { firstMs: undefined, error: undefined }
 
@@ -131,15 +134,33 @@ export function createVoice({ tts, emit, lost = () => {}, keep = () => {}, gapMs
     count.dropped++
   }
 
+  /**
+   * 隔多久再试。她不出声的时间，多半是服务已经好了、这边还在等下一次：以前一次比一次等得久，最多白等 8 秒。
+   * 现在最多隔 2 秒，和她平常说话时一句一句送过去差不多勤。断了半分钟还没好的，隔 5 秒，不去催它；
+   * 它说太挤了（429）的，照旧一次比一次等得久；它写明了等多久的，听它的。
+   */
+  function pause(err) {
+    const at = Date.now()
+    if (!down || at - down.at > 30_000) down = { since: at, tries: 0 } // 隔了这么久没试过的，算新断的
+    const { since, tries } = down
+    down = { since, tries: tries + 1, at }
+    const wait = err.crowded ? 1000 * 2 ** tries : at - since > 30_000 ? 5000 : Math.min(500 * (tries + 1), 2000)
+    return Math.min(Math.max(wait, err.after ?? 0), 8000)
+  }
+
   /** 先收着声音，舞台页来取的时候边收边给。 */
   function start(line) {
     working = line
     line.job = (async () => {
       const giveUp = Date.now() + retryMs
-      for (let wait = 1000; ; wait = Math.min(wait * 2, 8000)) {
-        const err = await attempt(line)
-        if (!err || line.abort.signal.aborted) break
+      const { signal } = line.abort
+      // 第一次才防着连接断了：一声不响的也可能是真忙，再送一遍以后就耐心等
+      const usual = quick.length && Math.max(...quick) * Math.max([...line.text].length, 12) * 3
+      let err = await attempt(line, usual ? Math.max(hangMs, usual) : synthMs)
+      while (err && !signal.aborted) {
         stats.error = err.name === 'TypeError' ? '连不上语音服务。' : err.name === 'TimeoutError' ? '语音服务太久没答完。' : err.message
+        if (err.hopeless) down = undefined // 它答话了，只是这句不行
+        const wait = err.hopeless ? 0 : pause(err)
         // 已经念了半句就不从头再来
         if (err.hopeless || playing === line || Date.now() + wait > giveUp) {
           count.failed++
@@ -149,7 +170,11 @@ export function createVoice({ tts, emit, lost = () => {}, keep = () => {}, gapMs
         }
         line.chunks = []
         line.bytes = 0
-        await delay(wait, undefined, { signal: line.abort.signal }).catch(() => {})
+        await delay(wait, undefined, { signal }).catch(() => {})
+        // 上回根本没人答话：先空着手敲一下门，有人应了再把整句送过去。门没开时送过去的，门开了也不会有回音
+        const silent = err.name === 'TypeError' || err.name === 'TimeoutError'
+        const shut = silent && !signal.aborted && await reachable(tts, { signal, ms: 3000 }).then(() => false, () => true)
+        if (!shut && !signal.aborted) err = await attempt(line, synthMs)
       }
       line.done = true
       working = undefined
@@ -157,14 +182,19 @@ export function createVoice({ tts, emit, lost = () => {}, keep = () => {}, gapMs
       pump()
     })()
   }
-  /** 合成一次。没成就返回出了什么错。 */
-  async function attempt(line) {
+  /** 合成一次。没成就返回出了什么错。patience：这么久还没有第一块声音，就不等了 */
+  async function attempt(line, patience) {
     line.started = now()
+    const hung = new AbortController()
+    const watch = setTimeout(() => hung.abort(new DOMException('没有回音', 'TimeoutError')), patience)
     try {
-      const voice = synthesize(line.text, tts, AbortSignal.any([line.abort.signal, AbortSignal.timeout(synthMs)]))
+      const voice = synthesize(line.text, tts, AbortSignal.any([line.abort.signal, hung.signal, AbortSignal.timeout(synthMs)]))
       for await (const chunk of voice.chunks) {
         if (line.abort.signal.aborted) return
-        if (!line.chunks.length) stats.firstMs = line.firstMs = now() - line.started
+        if (!line.chunks.length) {
+          clearTimeout(watch)
+          stats.firstMs = line.firstMs = now() - line.started
+        }
         line.rate = voice.rate
         line.chunks.push(chunk)
         line.bytes += chunk.length
@@ -173,8 +203,12 @@ export function createVoice({ tts, emit, lost = () => {}, keep = () => {}, gapMs
       }
       if (!line.chunks.length) throw new Error('语音服务没给出声音。')
       stats.error = undefined
+      down = undefined
+      quick = [...quick, line.firstMs / Math.max([...line.text].length, 12)].slice(-5)
     } catch (err) {
       return err
+    } finally {
+      clearTimeout(watch)
     }
   }
 
