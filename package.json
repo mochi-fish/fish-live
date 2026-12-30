@@ -46,6 +46,7 @@
     "voice.mjs",
     "obs.mjs",
     "silence.mjs",
+    "speech.mjs",
     "qr.mjs",
     "services.mjs",
     "text.mjs",

@@ -194,8 +194,8 @@ export function createShow(ctx, config, directory, { open = openSession, openGam
   }
 
   /** 她这一次开口：切句、挡敏感词、排队。[游戏：…] 总不念；另开的会话没有工具，靠它派活 */
-  function speaker(priority, reply, max = c.maxReply ?? (desk ? 600 : 150)) {
-    return splitter({ min: c.minSentence, max }, (sentence, marks) => {
+  function speaker(priority, reply, { max = c.maxReply ?? (desk ? 600 : 150), asis } = {}) {
+    return splitter({ min: c.minSentence, max, asis, cues: [NEXT, '平常', ...model?.cues ?? []], guess: model?.cues.length > 0 }, (sentence, marks) => {
       if (marks.includes(NEXT) && jumped !== reply) { jumped = reply; enter(rundown.next(), 'her') }
       if (blocked(sentence)) return record({ type: 'blocked' })
       if (reply === stale) return skip([sentence])
@@ -796,7 +796,7 @@ export function createShow(ctx, config, directory, { open = openSession, openGam
       director.tell(`【导播】主人想请你说这句：${JSON.stringify(text)}。你认就直接用自己的话跟观众说，不认就不说。别回我，你写的每个字都会念出去。`)
       return state()
     }
-    const { push, end } = speaker(2, 'owner' + ++spoken, Infinity)
+    const { push, end } = speaker(2, 'owner' + ++spoken, { max: Infinity, asis: true })
     push(text)
     end()
     aside = [...aside, text].slice(-5)

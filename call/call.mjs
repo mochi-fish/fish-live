@@ -224,7 +224,7 @@ export function createCall(ctx, config, directory, { desk, look = { cues: [] }, 
     const turn = ++mine.turn
     mine.thinking = {
       turn, given, said: '',
-      split: splitter({ min: 12, max: config.maxReply ?? 3000, first: 4 }, (sentence, marks) => {
+      split: splitter({ min: 12, max: config.maxReply ?? 3000, first: 4, cues: ['平常', ...look.cues], guess: look.cues.length > 0 }, (sentence, marks) => {
         mine.voice.add(sentence, 1, marks.filter(m => m === '平常' || look.cues.includes(m)), turn)
       }),
     }

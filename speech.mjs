@@ -1,0 +1,276 @@
+// 她写的字 → 送去念的字。规矩是只写要说出口的，可模型有时还是会写动作、表情符号、网址、列表，照着念就很怪。
+//
+// 一条原则：漏掉一个真要说的字，比多念一个怪符号糟得多。所以括号里的东西只有从头到尾都认得出是动作、神态，才不念；
+// 有一个字不认得就照念。算式、比分、时间、C# 这类名字里的符号，原样留着，怎么读归语音服务管。
+// 字幕、场记和念出来的是同一份：主人插嘴时她说到哪儿、下播后核对她答应过什么，都拿念过的字去比，两份对不上就全乱了。
+// 她原本写了什么，场记的后台那几行里有。
+
+const FAR = 40 // 括号开了，过这么多个字还没关，就当它不成对
+const GAP = '\u0001' // 拿掉了东西的地方，最后变成一个空格，或者什么都没有
+
+// ———— 动作和神态 ————
+
+const only = parts => new RegExp(`^(?:${parts})+$`, 'u')
+// 动身上的哪儿：「抖了抖耳朵」「尾巴摇来摇去」。大肥鱼还有鳍和泡泡
+const BODY = '(?:后脑勺|脑袋|脑门|额头|头发|刘海|头|眉毛|眉头|眉|睫毛|眼睛|眼角|眼|鼻子|嘴角|嘴唇|嘴巴|嘴|舌头|牙|脸颊|脸蛋|腮帮子?|脸|下巴|耳朵|脖子|肩膀|肩|胳膊|手臂|手指|手心|拳头|手|胸膛|胸口|胸|肚子|肚皮|腰|背|二郎腿|腿|膝盖|脚尖|脚丫子?|脚|衣角|袖子|裙摆|尾巴|鱼?鳍|泡泡)'
+const MOVE = '[揪抖甩摇摆晃挺竖翘揉捏掐戳拽扯摸抚挠抓拍捶踢踩跺抬举伸缩蜷托捧咬舔抿嘟鼓撅皱挑眨眯瞪闭睁捂遮擦抹吐吹摊耸叉绞搓攥握撩拨捋整埋贴蹭顶扶垂仰转扭扬勾歪低张]'
+/** 说话的时候顺带做的，写在哪儿都是动作 */
+const TELL = [
+  // 动一动哪儿。光写「抬腿」的不在这里：那可能是在教大家做操
+  `(?:${MOVE}(?:(?:了|一)?${MOVE}|了(?:一?下)?|着|起|住|紧|开|出)(?:自己的?|小)?${BODY}|(?:小)?${BODY}(?:一?${MOVE}了?(?:来${MOVE}去|${MOVE}(?:的)?)|一亮|亮晶晶|微红|泛红|通红|发红|发烫|放光|耷拉(?:着|下来)?))`,
+  // 笑和哭
+  '[大偷苦傻坏微轻憋窃冷干狂憨假嗤嬉]笑|笑(?:出声|嘻嘻|眯眯|了笑|一笑)?|[大痛假爆]哭|哭(?:哭|唧唧|出声)?|抽泣|哽咽|啜泣|流泪|落泪|泪目|泪奔|[抹擦]眼泪',
+  // 叹气、喘气、清嗓子
+  '长?叹(?:了?一?口)?气|长叹(?:一声)?|深?吸(?:了?一?口)?气|深呼吸|呼气|[松喘](?:了?一?口)?气|倒吸(?:了?一口)?[凉冷]气|清(?:了?清)?嗓子?|咳(?:咳|嗽|了?[两几一]?声)?|打(?:了?一?个)?(?:哈欠|寒[战颤]|冷[战颤]|喷嚏|嗝)|吸(?:了?吸)?鼻子',
+  // 头、脸、眼睛、嘴
+  '[挠抓](?:了?挠|着)?(?:后脑勺|脑袋|头|脸|下巴)|歪(?:了?歪|着)?(?:脑袋|头)|摇(?:了?摇|着)?头(?:晃脑)?|点(?:了?点|着)?头|[低抬扭转回探扶甩](?:了?[低抬扭转回探扶甩]|下|起|过|着)?(?:脑袋|头|脸)|扶额|别过[头脸]去?',
+  '捂(?:住|着|起)?(?:脸|嘴|眼睛?|耳朵|胸口|肚子|心口)|遮(?:住|着)?脸|脸(?:一下子)?(?:都|就)?红(?:了|透了)?|红着?脸|眨(?:了?眨|巴|着)?眼睛?|翻(?:了?一?个)?白眼|瞪(?:大|圆|着)?眼睛?|眯(?:起|着)?眼睛?|闭(?:上|着)?眼睛?|吐(?:了?吐)?舌头?|[嘟撇噘撅抿咧鼓](?:了?[嘟撇噘撅抿咧鼓]|起|着)?(?:嘴巴?|腮帮子?|脸)|咬(?:着|住|了?咬)?(?:嘴唇|手指|牙|手帕)|托(?:着)?腮|揉(?:了?揉|着)?(?:眼睛?|脸|头|鼻子|太阳穴|肚子)|擦(?:了?擦)?(?:汗|嘴)|冷汗|冒汗|黑线|流口水|咽(?:了?一?下)?口水',
+  '[移转]开(?:视线|目光)|目光(?:游移|闪躲)|眼神(?:飘忽|躲闪|闪躲)|两眼(?:放光|发光)|看(?:了?看|着|向)?(?:镜头|别处|一边|天花板)|望(?:着|向)?(?:天|远方|天花板)|盯着(?:屏幕|镜头|弹幕)?',
+  // 手和身子
+  '叉(?:着)?腰|摊(?:了?摊|开)?手|耸(?:了?耸)?肩膀?|[挥招摆](?:了?[挥招摆]|着)?手|拍(?:了?拍)?(?:手|胸[口脯]?|桌子?|大腿|脑[门袋]|头|脸|肚子)|鼓(?:起)?掌|拍手|比(?:了?一?个)?(?:大)?(?:心|耶|剪刀手|大拇指)|竖(?:起)?大拇指|[鞠](?:了?一?个?)躬|敬(?:了?一?个)?礼|行礼|抱拳|合十|握(?:紧)?拳头?|挥(?:舞)?拳头?|跺(?:了?跺)?脚|搓(?:了?搓)?手|发抖|颤抖|哆嗦|瑟瑟发抖|缩(?:了?缩|成一团|(?:着|了|起)?(?:脖子|脑袋|头|身子))|扭(?:来扭去|捏)|打滚|转圈圈?|转(?:了?一?个)?圈圈?|蹦(?:蹦跳跳|跶|起来)|跳(?:起来|来跳去|脚)|倒地(?:不起)?|晕倒|昏倒|瘫(?:倒|坐|软)|趴(?:下|倒)|跪(?:下|了)?|摸(?:了?摸)(?:头|脑袋|下巴|鼻子|肚子)|戳(?:了?戳)?手指|对手指|绞手指|撒花|撒娇|卖萌|蹭(?:了?蹭)|贴贴|抱抱|吐血|喷水|流汗|傻眼|星星眼|做?(?:了?一?个)?鬼脸|抛(?:了?一?个)?媚眼|飞吻|吃瓜|石化|凌乱|裂开|手动狗头|狗头(?:保命)?|凑近(?:镜头|屏幕|话筒|麦克风)?|伸懒腰|探(?:出)?(?:脑袋|头)',
+  // 声音大小、停一停
+  '[小低轻悄大]声|压低(?:了)?(?:声音|嗓门|嗓子)|提高音量|嘀咕|嘟囔|自言自语|碎碎念|哼(?:着|起)?(?:歌|小曲)|沉默|停顿|顿了?顿|思考(?:中)?|沉思|思索|发呆|愣(?:住|了?愣|了?一下)?|呆住|陷入(?:沉思|沉默|回忆)|想了想|棒读|拖长(?:了)?声?音|学[猫狗]叫|吹(?:了?一?声?)口哨|打(?:了?一?个)?响指|小声哔哔|嘟嘟囔囔|絮絮叨叨|(?:声音|语气)(?:突然|忽然|瞬间|越来越|渐渐|逐渐)?(?:变得|变)?(?:小|大|低|轻|高|弱|严肃|认真|低沉|温柔|沉重)|憋(?:着|住)(?:不笑|笑)|笑得(?:直不起腰|喘不过气|前仰后合|东倒西歪|停不下来)|笑出(?:了)?(?:声|眼泪)',
+].join('|')
+/** 光写一个心情的 */
+const MOOD = '开心|高兴|兴奋|激动|感动|欣慰|害羞|娇羞|羞涩|无奈|无语|无辜|尴尬|得意|骄傲|自豪|委屈(?:巴巴)?|可怜(?:巴巴|兮兮)?|生气|气鼓鼓|愤怒|恼火|心虚|心疼|心痛|难过|伤心|悲伤|失落|沮丧|惊讶|惊喜|吃惊|震惊|惊恐|惊呆|疑惑|困惑|迷茫|迷惑|茫然|好奇|嫌弃|鄙视|傲娇|调皮|俏皮|狡黠|温柔|宠溺|紧张|慌张|慌乱|害怕|懵|懵逼|呆|困|疲惫|疲倦|崩溃|绝望|陶醉|满足|期待|严肃|一本正经|若有所思|不好意思|不服气|不屑|哀怨|幽怨|气呼呼|气冲冲|泪?眼泪?汪汪|泪汪汪|理直气壮|手忙脚乱|手足无措|灵机一动|恍然大悟|目瞪口呆|面无表情|心满意足|兴致勃勃|兴高采烈|垂头丧气|咬牙切齿|义正[言词辞][辞严]|语重心长|阴阳怪气|嘴硬|欲言又止|哭笑不得|如释重负|心有余悸|大惊失色|不怀好意|意味深长|神秘兮兮|神神秘秘|贱兮兮|乐呵呵|美滋滋|眼巴巴|慢悠悠|心里一[紧惊沉暖]'
+const FOOD = '(?:水|奶?茶|咖啡|可乐|果汁|零食|薯片|饼干|蛋糕|小?鱼干|苹果|面包|雪糕|糖|饭)'
+/** 要起身去做的。也可能是在劝观众做，所以只有单独成一句的时候才当动作 */
+const DEED = `${MOVE}${BODY}|[端拿捧](?:起|着)${FOOD}|[抿嘬吸喝咬啃吃嚼舔](?:了?一?[大小]?口|着)${FOOD}?|[喝吃啃嚼]${FOOD}|坐(?:下|直|好|正)|站(?:起来|起身|好|直)|起身|躺(?:下|平|倒)|伸(?:了?一?个)?懒腰|扭(?:了?扭)?腰|打字|走(?:过来|过去|开|来走去)|跑(?:开|过来|过去|来跑去)|关灯|开灯|关(?:上)?门|开门|唱(?:歌|着)|跳舞|音乐(?:响起|停)|停下来`
+/** 也是，不过得写明对着什么，才算动作：「（拿起杯子）」 */
+const REACH = '看(?:了?看|了?一眼|着|向)|偷[看瞄听]|凑(?:到|近|过来|过去)|瞄了?一?眼|瞥了?一眼|翻(?:了?翻)|敲(?:了?敲)|挪(?:了?挪)|整理|调整|拿(?:起|出|来|过)|放下|抱(?:起|住|着|紧)|裹(?:紧|着)|钻(?:进|到)|躲(?:进|到|在)?|靠(?:着|在|过来)|走(?:到|向)|播放|放起?'
+const THING = '大家|观众|你们?|屏幕|镜头|话筒|麦克风?|耳机|弹幕|键盘|鼠标|手机|杯子|水杯|抱枕|玩偶|书|笔记|本子|桌子|门|窗外|窗边|外面|里面|旁边|后面|前面|身后|角落里?|地上|地板上?|桌[上下]|椅子上?|床[上底边]?|被[子窝]里?|枕头|沙发上?|小?手|头|脑袋|脸颊?|眼睛?|眼神|嘴角?|耳朵|尾巴|肩膀?|身子|身体|视线|目光|声音|眼泪|泪水|汗|气|音乐|歌'
+/** 跟着动作一起出现的零碎，光有它们不算动作 */
+const LINK = '轻轻|悄悄|偷偷|默默|慢慢|缓缓|静静|突然|忽然|忍不住|不由得|不自觉|情不自禁|下意识|小心翼翼|有[点些]|一脸|满脸|满眼|用力|使劲|疯狂|拼命|认真|假装|继续|然后|接着|一边|边|又|再|先|正|在|微微|稍微|稍稍|狠狠|猛|连连|不停|反复|来回|左右|四处|到处|原地|当场|瞬间|立刻|懒洋洋|傻乎乎|[了着过地得一上下来去到向往朝对把被给和跟与并]|前|后|深深|起来|下来|下去|过去|过来|出来|出去|回来|进去|进|出|外|里|一会儿?|半天|自己|的|[一二两三四五六七八九十几半\\d]+(?:秒钟?|分钟|下|声|圈|遍|次|口|步)|好几[秒下声圈遍次步]|说(?:道|着)?|问|回答|开口'
+const ACT = only(`${TELL}|${MOOD}|${DEED}|${REACH}|${THING}|${LINK}`)
+const HAS_TELL = new RegExp(TELL, 'u')
+const HAS_MOOD = new RegExp(MOOD, 'u')
+const HAS_DEED = new RegExp(DEED, 'u')
+const HAS_REACH = new RegExp(REACH, 'u')
+const HAS_THING = new RegExp(THING, 'u')
+
+const HOW = 'softly|quietly|nervously|loudly|awkwardly|happily|sadly|gently|slowly|shyly|excitedly|dramatically|deeply|slightly|heavily|sheepishly|a (?:little|bit|lot)|again|out loud|to (?:my|her|him)self|(?:at|to|toward|towards) (?:the )?(?:camera|screen|chat|you|everyone|audience|side)|under (?:my|her|his) breath|in (?:relief|surprise|confusion|embarrassment|disbelief)|away|around|up|down|back|closer|in|up and down|while|and|then'
+const DOES = '(?:laugh|giggl|chuckl|sigh|smil|grin|smirk|wink|blink|nod|wav|bow|shrug|gasp|cough|sniff|sniffl|sob|pout|blush|yawn|stretch|whisper|mumbl|mutter|humm?|gulp|clapp?|facepalm|shudder|trembl|paus|think|danc|spinn?|jump|bounc)(?:e?s|ing|ed)|cr(?:y|ies|ying)|laughter|laugh|giggle|sigh|gasp|yawn|whisper|facepalm|pause|(?:tilt|shake|nod|scratch|cock|lower)(?:s|es|ing)? (?:(?:my|her|his|the) )?head|clear(?:s|ing)? (?:(?:my|her|his) )?throat|roll(?:s|ing)? (?:(?:my|her|his) )?eyes|rub(?:s|bing)? (?:(?:my|her|his) )?eyes|tak(?:es?|ing) a (?:deep )?breath|look(?:s|ing)? (?:away|around|up|down)|lean(?:s|ing)? (?:in|closer|back|forward)'
+const ACT_EN = new RegExp(`^(?:(?:${HOW}) )*(?:${DOES})(?:,? (?:${HOW}|${DOES}))*$`, 'i')
+/** 也可能是在说一件事：「my hobby (dancing)」 */
+const MOVES_EN = /danc|spin|jump|bounc|stretch|think|look|lean/i
+/** 星号里写的常常是原形：*wave* */
+const ACT_STAR = /^(?:laugh|giggle|chuckle|sigh|smile|grin|smirk|wink|blink|nod|wave|bow|shrug|gasp|cough|sniff|sob|pout|blush|yawn|stretch|whisper|mumble|hum|gulp|clap|dance|spin|jump|bounce|hug|poke)$/i
+const ACT_JA = only('[大爆苦微失]?笑い?|にこにこ|にこっ|にっこり|ニヤニヤ|ニヤリ|[号]?泣き?|涙目?|汗|冷や汗|照れ(?:る|笑い|ながら)?|ため息(?:をつく)?|小声で?|ひそひそ|手を(?:振る|振って|叩く|合わせる|挙げる)|首を(?:かしげる|傾げる|かしげて|横に振る|縦に振る)|頷く|うなずく|頷いて|お辞儀(?:する|をする)?|拍手|ぺこり|ペコリ|ドヤ顔?|きょとん|しょんぼり|もじもじ|そわそわ|じーっ|ぎゅっ|目を(?:そらす|逸らす|こする|閉じる|丸くする)|頬を(?:膨らませる|赤らめる)|あくび(?:をする)?|伸び(?:をする)?|深呼吸|咳払い|沈黙')
+
+/**
+ * 括号里从头到尾是不是动作、神态。before、after：括号前后的字。
+ * 不是单独成一句的（跟在一个字后面），只认说话时顺带做的：「起来活动活动（扭扭腰、喝口水）」是正经话
+ */
+function acting(inside, before, after, star) {
+  const text = inside.replace(EMOJI, '').normalize('NFKC').replace(/[\s!~。.…]+$/u, '').trim()
+  if (!text || [...text].length > 24 || /\d$/.test(before) || /[?!"“”「」『』《》:]/u.test(text)) return false
+  // 说的就是这个动作、这个表情，不是在做；「第一步（深呼吸）」是在教
+  if (/(?:第.{1,2}[步招式个]|表情|动作|手势|姿势|标[签记]|符号|关键词|[个的]词|成语|台词|歌名|写着?|[打发刷来]了?[一]?个|叫做?|["“「『《'])\s*$/u.test(before) || /^\s*(?:的|这个|那个|这种|这样的)?(?:表情|动作|手势|姿势|符号|["”」』》'])/u.test(after)) return false
+  // 「左键是攻击（挥手）」是在教按键，「念 xiao（笑）」是在教字
+  if (!star && (/(?:按|键|技能|指令)[^，。！？,.!?、…\n]{0,8}$/u.test(before) || /[念读拼]\s*[a-z]+\s*$/iu.test(before))) return false
+  const alone = star || !/[\p{L}\p{N}]\s*$/u.test(before)
+  // 「先停（pause）」是在说这个词的英文
+  if (/^[a-z ,']+$/i.test(text)) return (star || !/\p{sc=Han}$/u.test(before)) && ACT_EN.test(text) && (alone || !MOVES_EN.test(text)) || star === true && ACT_STAR.test(text)
+  if (ACT_JA.test(text.replace(/[\s、。…~]/gu, ''))) return true
+  // 叠着写的先并成两遍：「哭哭哭哭」太长了，正则会算很久
+  const words = text.replace(/[\s,，。.;;…~～]/gu, '').replace(/(.{1,4}?)\1{2,}/gu, '$1$1')
+  const parts = words.split('、')
+  if (!parts.every(p => ACT.test(p))) return false
+  if (parts.length > 1 && !alone) return false // 一样一样数出来的，多半是在说有哪些
+  if (HAS_TELL.test(words)) return alone || !/的$/.test(words) // 「他说（笑着说的）」是在讲别人
+  // 「（开心的）」「（有点困）」「（又困了）」是在说话，「心情（开心）」也是
+  if (HAS_MOOD.test(words)) return !/[的了]$|^(?:有[点些]|又|再)/u.test(words) && !/(?:心情|状态|情绪|感觉|是|很|太|特别|非常|比较)\s*$/u.test(before)
+  return alone && (HAS_DEED.test(words) || HAS_REACH.test(words) && HAS_THING.test(words))
+}
+
+// ———— 颜文字 ————
+
+const EYES = 'ωДдз▽△∀□◡‿﹏ᴥᴗㅂㅅㅁ◕●◉⊙≧≦╯╰╥╬﹃﹄︶︿‸˘˙‵′´｀ﾟ゜°•\u0300\u0301\u0302\u309A\u309Bಠಥಡლ๑❛❜◠◔☉✧✿｡･・￣ˊˋ⌒ᗜ＾＞＜ʘ◍⁄∠ʖ\u0361\u035c'
+/** 只由画脸的那些笔画凑成 */
+const FACE = new RegExp(`^[${EYES}\\s;:；*'"~\`^<>_＿=/\\\\|.,\\-－−#+oOTtuUvVwWxXqQnÒÓòóｏっつづノﾉシツヮー〃口人益皿艹一へεο⊂⊃」「。ง✪★☆♡♥／＼눈]+$`, 'u')
+const strokes = text => [...text].filter(c => EYES.includes(c)).length
+const MOUTH = '[ω﹏▽∀дДㅂㅅㅁᴗ︿‿◡□△ε皿益口ー︶]'
+/** 两只一样的眼睛夹着一张嘴：>ω<、T▽T。平常写字不会这样，有一处就算 */
+const PAIR = new RegExp(`>\\s?${MOUTH}\\s?<|[/／]${MOUTH}[＼\\\\]|([\\^=TQOoXxUuVv;*'"~☆★艹－−-])\\s?${MOUTH}\\s?\\1`, 'u')
+const EYED = String.raw`\^[\s_.\-owvWO・･]?\^|\^_[−~-]|[−~-]_\^|>[\s_.\-owO]?<|-[_.]-|=[_.w]=|@[_.]@|;[_.]?;|\*_\*|\+_\+|→_→|←_←|눈_눈|[TQ][_.^-][TQ]|[oO0]_[oO0]|[oO]\.[oO]|[xX]_[xX]|[uU]_[uU]|[ツッシ]`
+const FACE_PLAIN = new RegExp(`^[\\s*;'"~=]*(?:${EYED})[\\s*;'"~=]*$`)
+function isFace(inside) {
+  if (FACE_PLAIN.test(inside)) return true
+  inside = inside.replace(/(?<=[╯￣>＞]\s?)3(?=\s?[╰￣<＜])/u, 'ε') // 撅着的嘴有时写成 3
+  return FACE.test(inside) && (strokes(inside) > 1 || PAIR.test(inside))
+}
+/** 脸旁边的手，和掀掉的桌子 */
+const ARM_LEFT = /(?:┬─+┬\s*ノ?\s*|(?<![A-Za-z])[odmOD]|[Ｏｏヽヾ＼\\¯_٩乁ლ凸╮└┌╰Σε=]+)$/u
+const ARM_RIGHT = /^(?:[ﾉ/\\／＼_¯٩۶و╯╭┘┐┛︵︴彡✧ง凸Ｏ]|[ノっつづツヅシゞ](?![\p{sc=Hiragana}\p{sc=Katakana}])|[oObd](?![A-Za-z])|\s*[┻┳][━─]+[┻┳])+/u
+/** 不带括号的。两边不能挨着字母和数，免得拆了别的词 */
+const BARE = new RegExp(String.raw`(?<![\w)\]^=<>*+-])(?:\^[_.\-ow]?\^;*|>[_.ow]<|-_-|→_→|←_←|ʕ[^ʔ\n]{1,8}ʔ|=[_w]=|@_@|;_;|T[_^]T|Q_Q|[oO]_[oO]|TvT|TwT)(?![\w([^=<>*+-])`, 'g')
+const SMILE = /(?<![\w:;=(（])[:;=]['-]?(?:\)+|\(+|D|P)(?=$|[\s。，！？!?,.])/g
+/** 用字母拼的。「有人打了个 QAQ」是在说这几个字，不能去 */
+const SPELLED = /(?<![\w\-「“"『])(?:QAQ|QwQ|QWQ|QVQ|TAT|OvO|OwO|UwU|orz|Orz|OTZ)(?=$|[^\w\-」”"』])/g
+const TOLD = /(?:[个打发刷写叫说念读是]|\b(?:a|an|the|typed?|says?|said|wrote|write))\s*$/i
+
+// ———— 表情符号 ————
+
+const LETTERS = { '🅰': 'A', '🅱': 'B', '🆎': 'AB', '🅾': 'O', '🆗': 'OK', '🆚': 'VS', '🆕': 'new', '🆒': 'cool', '🆙': 'up', '🆓': 'free', '❗': '！', '❕': '！', '❓': '？', '❔': '？', '‼': '！！', '⁉': '！？', '➕': '+', '➖': '-', '✖': '×', '➗': '÷' }
+const LETTER = new RegExp(`(?:${Object.keys(LETTERS).join('|')})\\uFE0F?`, 'gu')
+const EMOJI = /(?:\p{RI}{2}|(?:\p{Emoji_Presentation}|\p{Extended_Pictographic}\uFE0F|[♪♫♬♩♡♥❤❣★☆✦✧✨✿❀❁✰❥☀☁☂☃☺☹✌✊✋☕✅✔]|[\u{1F000}-\u{1FAFF}])[\u{1F3FB}-\u{1F3FF}\uFE0F]*(?:\u200D\p{Extended_Pictographic}[\u{1F3FB}-\u{1F3FF}\uFE0F]*)*)/gu
+
+// ———— 网址 ————
+
+const LINK_AT = /(?:https?:\/\/|www\.(?=[a-z\d]))[\w\-.~:/?#[\]@!$&'()*+,;=%]*/iy
+/** 网址念不出来，只说是哪个网站。主人自己机器上的地址不说 */
+function siteOf(url) {
+  try {
+    const { hostname } = new URL(/^www\./i.test(url) ? 'http://' + url : url)
+    return /\.[a-z]{2,}$/i.test(hostname) && !/\.(?:local|lan|home|internal|localhost|arpa)$/i.test(hostname) ? hostname.replace(/^www\./, '') : ''
+  } catch { return '' }
+}
+
+// ———— 拆成对的 ————
+
+/**
+ * 从 i 开始是不是不能从中间断开的一截：网址、括号、*动作*。是就返回 { kind, end }（end 是它后面那个字），不是返回 undefined。
+ * 字还没来全、说不准的，返回 { more: true }；last 是后面没有了。
+ */
+export function piece(text, i, last = false) {
+  const c = text[i]
+  const before = text[i - 1] ?? ''
+  if ((c === 'h' || c === 'H' || c === 'w' || c === 'W') && !/[\w@.]/.test(before)) {
+    if (!last && /^(?:h|ht|htt|https?|https?:\/?|w{1,3}\.?)$/i.test(text.slice(i, i + 8))) return { more: true } // 刚写到「htt」
+    LINK_AT.lastIndex = i
+    const url = LINK_AT.exec(text)?.[0]
+    if (!url) return
+    if (i + url.length === text.length && !last) return { more: true }
+    return { kind: 'url', end: i + url.replace(/[.,!?;:'"()[\]*]+$/, '').length }
+  }
+  const kind = c === '(' || c === '（' ? 'round' : c === '[' || c === '【' ? 'square' : c === '*' ? 'star' : undefined
+  if (!kind) return
+  if (kind === 'round' && /[:;=]-?$/.test(text.slice(Math.max(0, i - 2), i))) { // :( 是哭脸
+    if (!last && /^\(*$/.test(text.slice(i + 1))) return { more: true }
+    if (/^\(*(?:$|[\s。，！？!?,.])/.test(text.slice(i + 1))) return
+  }
+  if (kind === 'star') {
+    // 3*4、(a+b)*(a-b)、M*A*S*H、**重点**、列表开头的星号，都不是
+    if (/[\w*]/.test(before)) return
+    if (i + 1 === text.length) return last ? undefined : { more: true }
+    if (/[\s*\d(]/.test(text[i + 1])) return
+  }
+  const [open, close] = { round: [/[(（]/, /[)）]/], square: [/[[【]/, /[\]】]/], star: [/$^/, /\*/] }[kind]
+  for (let j = i + 1, deep = 1; ; j++) {
+    if (j === text.length) return last ? undefined : { more: true }
+    if (j - i > FAR || text[j] === '\n') return
+    if (open.test(text[j])) deep++
+    else if (close.test(text[j]) && --deep === 0) return { kind, end: j + 1 }
+  }
+}
+
+// 「标题」「提醒」这种小标签，写在方括号里也是要说的
+const LABEL = /^(?:重要|注意|公告|通知|提醒|预告|更新|警告|提示|问题|答案|回答|总结|今日|本期|第.{1,4}[章节回集期部关]|.*\d.*)/u
+
+/**
+ * 方括号里的、不在她的标记清单上的：当成表情标记（不念），还是正经话。
+ * guess：她手里有一套表情标记。这时单独写在一句前后、不认得的，多半是她自己编的表情，也不念
+ */
+function isMark(name, before, after, guess) {
+  if (!name || acting(name, '', after)) return true
+  return guess && [...name].length <= 12 && !LABEL.test(name) && !/[\p{L}\p{N}]\s*$/u.test(before)
+}
+
+/** 行首的记号：标题、引用、列表。state.list 是列表数到几了 */
+function lineOf(line, state, first) {
+  if (/^\s*(?:-{3,}|\*{3,}|_{3,}|`{3,}\w*)\s*$/.test(line)) return ''
+  line = line.replace(/^\s*(?:>(?![_.ow]?<|\s*\d)\s?)+/, '').replace(/^\s*#{1,6}\s+/, '')
+  const bullet = /^\s*[-*+•·▪◦‣]\s+(?:\[[ xX]\]\s+)?(?=\S)/.exec(line)
+  const pause = /[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}]/u.test(line) ? '，' : ', '
+  const comma = first ? '' : pause
+  if (bullet) return comma + line.slice(bullet[0].length)
+  // 号码照念：观众可能要照号码投票。只有接着上一个数的才算列表，「42. 没想到吧」不是
+  const item = /^\s*(?:(\d{1,2})(?:[.．](?!\d)(?![a-z])|[)）])|(\d)\uFE0F?\u20E3)\s*(?=[^\s\d])/iu.exec(line)
+  const n = item && Number(item[1] ?? item[2])
+  if (item && (n === 1 || n === state.list + 1)) { state.list = n; return comma + n + pause + line.slice(item[0].length) }
+  return line
+}
+
+/** 剩下的排版符号。夹在字母和数中间的是算式、是名字，留着 */
+const symbols = text => text
+  .replace(/<\/?(?:b|i|u|s|em|strong|br|p|span|div|hr|small|sub|sup|del|ins|mark|code|pre)\s*\/?>/gi, ' ')
+  .replace(/`+/g, '')
+  .replace(/\*+/g, (stars, at, all) => {
+    const [, a, before] = /([\w)\]]?)(\s*)$/.exec(all.slice(0, at))
+    const [, after, b] = /^(\s*)([\w(]?)/.exec(all.slice(at + stars.length))
+    return a && b && (!before === !after || /\d/.test(a) && /\d/.test(b)) ? stars : ''
+  })
+  .replace(/_+/g, (bar, at, all) => /[A-Za-z\d]/.test(all[at - 1] ?? '') && /[A-Za-z\d]/.test(all[at + bar.length] ?? '') ? bar : '')
+  .replace(/(?<![A-Za-z])#+/g, '')
+  .replace(/~+/g, (wave, at, all) => {
+    const [a, b] = [all.slice(0, at).trimEnd().at(-1) ?? '', all.slice(at + wave.length).trimStart()[0] ?? '']
+    // 3~5 天、周一~周五、~20 人，是从多少到多少、大约多少
+    if (wave === '~' && (/[\w一二两三四五六七八九十百千万年月日号点分秒度%％]/.test(a) && /[\w一二两三四五六七八九十百千万周星早上中下晚]/.test(b) || /\d/.test(b) && !/\p{L}/u.test(a))) return wave
+    return wave === '~~' ? '' : GAP // 「好呀~那我们开始」，两句别粘在一起；成对的两个是划掉的字
+  })
+  .replace(/(?<!-|=)>+(?!=)/g, (sign, at, all) => /[\p{L}\p{N})）]\s*$/u.test(all.slice(0, at)) && /^\s*[\p{L}\p{N}(（-]/u.test(all.slice(at + sign.length)) || /\d/.test(all[at + 1] ?? '') ? sign : '')
+
+/**
+ * 一段她写的 → { text: 念的字, marks: [表情标记] }。
+ * cues 是她能用的标记，guess 是不认得的标记要不要猜成标记。
+ * state 跨句记着两样：line 这一段是不是从行首开始，list 列表数到几了。
+ * asis：主人直接让念的，字一个都不去，只去表情符号和排版。
+ */
+export function speakable(raw, { cues = [], guess = false, state = { line: true, list: 0 }, asis = false } = {}) {
+  const marks = []
+  // 行首的先弄，不然列表的星号会和后面的配成一对
+  const lines = raw.split('\n')
+  let source = ''
+  for (const [i, line] of lines.entries()) {
+    const text = i || state.line ? lineOf(line, state, !/[\p{L}\p{N}]\s*$/u.test(source)) : line
+    source += (i && !/^[，,] ?/.test(text) ? '\n' : '') + text
+  }
+  if (raw.trim()) state.line = /\n\s*$/.test(raw)
+  // 写成 [字](网址) 的，念字
+  source = source.replace(/!?\[([^\]\n]{0,80})\]\(\s*<?(?:https?:\/\/|www\.|mailto:)[^)\s]*\s*\)/gi, asis ? '$&' : '$1').replace(/<((?:https?:\/\/|www\.)[^<>\s]+)>/gi, '$1')
+
+  let out = ''
+  function walk(source) {
+    for (let i = 0; i < source.length;) {
+      const found = piece(source, i, true)
+      if (!found) { out += source[i++]; continue }
+      const whole = source.slice(i, found.end)
+      const inside = whole.slice(1, -1)
+      const after = source.slice(found.end)
+      const act = star => !asis && acting(inside, out, after, star)
+      i = found.end
+      if (found.kind === 'url') out += asis ? whole : siteOf(whole)
+      else if (found.kind === 'round') {
+        if (isFace(inside)) {
+          out = out.replace(ARM_LEFT, '') + GAP
+          i += ARM_RIGHT.exec(after)?.[0].length ?? 0
+        } else if (act()) out += GAP
+        else { out += whole[0]; walk(inside); out += whole.at(-1) }
+      } else if (found.kind === 'star') { if (act(true)) out += GAP; else walk(inside) }
+      // arr[0] 这样紧跟着字母的，是代码
+      else if (whole[0] === '[' && /[\w)\]]$/.test(out) && /^[\w:+\-*'"$.,]*$/.test(inside) && !acting(inside, '', after)) out += whole
+      else if (cues.includes(inside.trim()) || !asis && isMark(inside.trim(), out, after, guess)) { if (inside.trim()) marks.push(inside.trim()) }
+      else {
+        const joined = /[\p{L}\p{N}]\s*$/u.test(out)
+        if (!/[\p{L}\p{N}]$/u.test(out)) out += ' '
+        walk(inside)
+        if (!joined) out += ' '
+      }
+    }
+  }
+  walk(source)
+  const text = symbols(out
+    .replace(BARE, GAP).replace(SMILE, GAP)
+    .replace(SPELLED, (word, at, all) => asis || TOLD.test(all.slice(0, at)) ? word : GAP)
+    .replace(/([\d*#])\uFE0F?\u20E3/gu, '$1')
+    .replace(/(?<=[\d一二两三四五六七八九十]\s?)[★☆⭐]\uFE0F?(?![★☆⭐])/gu, '星')
+    .replace(/(?<=比(?:了|一)?个大?)(?:[❤♥♡💕💖💗🫶]\uFE0F?)+/gu, '心')
+    .replace(/(?<=[选打画按投])(?:[⭕❌✅]\uFE0F?)/gu, x => ({ '⭕': '圈', '❌': '叉', '✅': '勾' })[x[0]])
+    .replace(LETTER, x => LETTERS[x.replace('\uFE0F', '')])
+    .replace(EMOJI, GAP))
+  // 拿掉东西以后两边隔一个空格，免得两句话粘在一起；挨着标点的不用
+  return {
+    text: text.replace(/\s*\u0001[\s\u0001]*/g, (gap, at, all) => /[。！？…，、；：～”’」』）》】]/.test(all[at - 1] ?? '。') || /[，。！？…、；：,.!?;:”’」』）》】)]/.test(all[at + gap.length] ?? '。') ? '' : ' '),
+    marks,
+  }
+}
