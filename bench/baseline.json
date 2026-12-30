@@ -1,9 +1,9 @@
 {
  "schema": "mochi-bench/1",
  "repo": "fish-live",
- "commit": "d80159c0fa10697beabee90ef8725c4945eff4dd",
+ "commit": "b4f3dd1de87cde10464d7c6de41c2846b3b10273",
  "dirty": false,
- "date": "2026-12-30T01:30:32.330Z",
+ "date": "2026-12-30T05:38:45.450Z",
  "env": {
   "runtime": "node v24.24.0",
   "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
@@ -19,9 +19,9 @@
    "unit": "ms",
    "better": "lower",
    "n": 16,
-   "p50": 160.3,
-   "p95": 322.3,
-   "min": 48.05,
+   "p50": 160.9,
+   "p95": 323.9,
+   "min": 47.9,
    "params": {
     "session": "apart",
     "quietMs": 3000
@@ -34,9 +34,9 @@
    "unit": "ms",
    "better": "lower",
    "n": 16,
-   "p50": 137.9,
-   "p95": 295.5,
-   "min": 23.36,
+   "p50": 132.2,
+   "p95": 296.7,
+   "min": 23.89,
    "params": {
     "session": "apart",
     "quietMs": 3000
@@ -49,9 +49,9 @@
    "unit": "ms",
    "better": "lower",
    "n": 16,
-   "p50": 23.76,
-   "p95": 28.86,
-   "min": 22.38,
+   "p50": 25.32,
+   "p95": 28.7,
+   "min": 23.47,
    "params": {
     "session": "apart"
    }
@@ -63,9 +63,9 @@
    "unit": "ms",
    "better": "lower",
    "n": 8,
-   "p50": 14.67,
-   "p95": 49.37,
-   "min": 10.87,
+   "p50": 20.92,
+   "p95": 59.35,
+   "min": 11.59,
    "params": {
     "session": "apart"
    }
@@ -77,9 +77,9 @@
    "unit": "ms",
    "better": "lower",
    "n": 16,
-   "p50": 140.7,
-   "p95": 299.4,
-   "min": 26.18,
+   "p50": 144.6,
+   "p95": 300.6,
+   "min": 30.54,
    "params": {
     "session": "attached",
     "quietMs": 3000
@@ -92,9 +92,9 @@
    "unit": "ms",
    "better": "lower",
    "n": 16,
-   "p50": 138,
-   "p95": 294.8,
-   "min": 23.69,
+   "p50": 141.9,
+   "p95": 296.7,
+   "min": 28.78,
    "params": {
     "session": "attached",
     "quietMs": 3000
@@ -107,9 +107,9 @@
    "unit": "ms",
    "better": "lower",
    "n": 16,
-   "p50": 3.44,
-   "p95": 9.303,
-   "min": 2.459,
+   "p50": 2.887,
+   "p95": 8.219,
+   "min": 1.764,
    "params": {
     "session": "attached"
    }
@@ -121,9 +121,9 @@
    "unit": "ms",
    "better": "lower",
    "n": 8,
-   "p50": 31.86,
-   "p95": 63.25,
-   "min": 30.29,
+   "p50": 34.87,
+   "p95": 65.59,
+   "min": 30.53,
    "params": {
     "session": "attached"
    }
@@ -135,9 +135,9 @@
    "unit": "ms",
    "better": "lower",
    "n": 32,
-   "p50": 2.057,
-   "p95": 3.55,
-   "min": 1.466,
+   "p50": 2.118,
+   "p95": 3.584,
+   "min": 1.365,
    "params": {}
   },
   {
@@ -147,9 +147,9 @@
    "unit": "ms",
    "better": "lower",
    "n": 32,
-   "p50": 23.59,
-   "p95": 243.2,
-   "min": 9.945,
+   "p50": 20.16,
+   "p95": 244.8,
+   "min": 10.01,
    "params": {}
   },
   {
@@ -159,9 +159,9 @@
    "unit": "ms",
    "better": "lower",
    "n": 16,
-   "p50": 3752,
-   "p95": 5501,
-   "min": 2190,
+   "p50": 3762,
+   "p95": 5513,
+   "min": 2195,
    "params": {
     "quietMs": 3000
    }
@@ -173,8 +173,8 @@
    "unit": "ms",
    "better": "lower",
    "n": 16,
-   "p50": 241.4,
-   "p95": 242.9,
+   "p50": 240.7,
+   "p95": 1443,
    "min": 239.3,
    "params": {
     "game": "minecraft"
@@ -187,9 +187,9 @@
    "unit": "ms",
    "better": "lower",
    "n": 16,
-   "p50": 6248,
-   "p95": 7701,
-   "min": 4973,
+   "p50": 6124,
+   "p95": 7706,
+   "min": 4972,
    "params": {
     "game": "minecraft"
    }
@@ -202,8 +202,8 @@
    "better": "lower",
    "n": 16,
    "p50": 1073,
-   "p95": 2082,
-   "min": 415.6,
+   "p95": 2083,
+   "min": 416.3,
    "params": {
     "game": "rimworld"
    }
@@ -226,11 +226,25 @@
    "unit": "ms",
    "better": "lower",
    "n": 8,
-   "p50": 1546,
-   "p95": 7058,
-   "min": 541.2,
+   "p50": 1056,
+   "p95": 1074,
+   "min": 44.63,
    "params": {
     "longest": 12000
+   }
+  },
+  {
+   "id": "voice.knocks",
+   "title": "语音服务断着的时候，一共去试了几次",
+   "kind": "speed",
+   "unit": "次",
+   "better": "lower",
+   "n": 1,
+   "p50": 8,
+   "p95": 8,
+   "min": 8,
+   "params": {
+    "down": 12000
    }
   },
   {
@@ -240,7 +254,7 @@
    "unit": "ms",
    "better": "lower",
    "n": 12,
-   "p50": 1211,
+   "p50": 1210,
    "p95": 2091,
    "min": 1210,
    "params": {
@@ -268,9 +282,9 @@
    "unit": "ms",
    "better": "lower",
    "n": 12,
-   "p50": 1430,
-   "p95": 2471,
-   "min": 1430,
+   "p50": 1431,
+   "p95": 2470,
+   "min": 1431,
    "params": {
     "slow": 1.3
    }
@@ -282,8 +296,8 @@
    "unit": "ms",
    "better": "lower",
    "n": 12,
-   "p50": 138.3,
-   "p95": 1258,
+   "p50": 137.1,
+   "p95": 1259,
    "min": 0,
    "params": {
     "slow": 1.3
@@ -296,9 +310,9 @@
    "unit": "ms",
    "better": "lower",
    "n": 200,
-   "p50": 0.9044,
-   "p95": 1.182,
-   "min": 0.6536,
+   "p50": 0.9814,
+   "p95": 1.298,
+   "min": 0.7228,
    "params": {}
   },
   {
@@ -308,9 +322,9 @@
    "unit": "ms",
    "better": "lower",
    "n": 5,
-   "p50": 22.97,
-   "p95": 26.93,
-   "min": 14.33,
+   "p50": 20.05,
+   "p95": 23.58,
+   "min": 15.53,
    "params": {
     "burst": 400
    }
@@ -433,9 +447,9 @@
    "unit": "ms",
    "better": "lower",
    "n": 50,
-   "p50": 1.555,
-   "p95": 1.651,
-   "min": 1.426,
+   "p50": 1.71,
+   "p95": 2.443,
+   "min": 1.498,
    "params": {
     "minutes": 240
    }
@@ -447,7 +461,7 @@
    "unit": "MB",
    "better": "lower",
    "n": 8939,
-   "value": 2.939,
+   "value": 2.932,
    "params": {
     "minutes": 240
    }
@@ -471,8 +485,8 @@
    "unit": "%",
    "better": "higher",
    "n": 21,
-   "value": 85.71,
-   "floor": 85,
+   "value": 100,
+   "floor": 100,
    "params": {}
   },
   {
@@ -481,7 +495,7 @@
    "kind": "quality",
    "unit": "%",
    "better": "higher",
-   "n": 890,
+   "n": 7130,
    "value": 100,
    "floor": 100,
    "params": {}
@@ -504,8 +518,30 @@
    "unit": "%",
    "better": "higher",
    "n": 8,
-   "value": 12.5,
-   "floor": 12,
+   "value": 100,
+   "floor": 100,
+   "params": {}
+  },
+  {
+   "id": "words.tidy",
+   "title": "同上，题更多更杂：该去的去掉，别的一个字不少",
+   "kind": "quality",
+   "unit": "%",
+   "better": "higher",
+   "n": 306,
+   "value": 97.71,
+   "floor": 96,
+   "params": {}
+  },
+  {
+   "id": "words.meant",
+   "title": "长得像动作、排版，其实是真要说的，一个字没漏",
+   "kind": "quality",
+   "unit": "%",
+   "better": "higher",
+   "n": 318,
+   "value": 99.37,
+   "floor": 99,
    "params": {}
   },
   {
@@ -516,7 +552,7 @@
    "better": "lower",
    "n": 200,
    "p50": 20,
-   "p95": 26,
+   "p95": 24,
    "min": 14,
    "params": {}
   },
@@ -560,9 +596,9 @@
    "unit": "ms",
    "better": "lower",
    "n": 10,
-   "p50": 176.6,
-   "p95": 197.3,
-   "min": 170.7,
+   "p50": 2.452,
+   "p95": 10.86,
+   "min": 1.455,
    "params": {
     "shows": 30,
     "replies": 300
@@ -575,12 +611,44 @@
    "unit": "ms",
    "better": "lower",
    "n": 10,
-   "p50": 95.6,
-   "p95": 112.2,
-   "min": 89.69,
+   "p50": 2.444,
+   "p95": 5.71,
+   "min": 1.45,
    "params": {
     "shows": 30,
     "replies": 300
+   }
+  },
+  {
+   "id": "archive.recall",
+   "title": "想不起来的事，翻一遍以前所有的场记（文件在系统缓存里）",
+   "kind": "speed",
+   "unit": "ms",
+   "better": "lower",
+   "n": 10,
+   "p50": 136.5,
+   "p95": 148,
+   "min": 117.7,
+   "params": {
+    "shows": 30,
+    "replies": 300,
+    "first": true
+   }
+  },
+  {
+   "id": "archive.recall_stall",
+   "title": "翻的时候，正在播的这边最长卡住多久",
+   "kind": "speed",
+   "unit": "ms",
+   "better": "lower",
+   "n": 10,
+   "p50": 10.14,
+   "p95": 17.51,
+   "min": 6.51,
+   "params": {
+    "shows": 30,
+    "replies": 300,
+    "first": true
    }
   },
   {
@@ -604,9 +672,9 @@
    "unit": "ms",
    "better": "lower",
    "n": 10,
-   "p50": 11.17,
-   "p95": 13.88,
-   "min": 7.89,
+   "p50": 10.15,
+   "p95": 13.31,
+   "min": 8.613,
    "params": {
     "shows": 30,
     "replies": 300
@@ -619,9 +687,9 @@
    "unit": "ms",
    "better": "lower",
    "n": 10,
-   "p50": 2.699,
-   "p95": 3.742,
-   "min": 2.57,
+   "p50": 3.06,
+   "p95": 4.288,
+   "min": 2.938,
    "params": {
     "shows": 30,
     "replies": 300
@@ -645,9 +713,9 @@
    "unit": "ms",
    "better": "lower",
    "n": 15,
-   "p50": 47.62,
-   "p95": 57.44,
-   "min": 38.81,
+   "p50": 49.49,
+   "p95": 53.4,
+   "min": 39.45,
    "params": {}
   }
  ]
