@@ -66,7 +66,7 @@ export const plain = text => clean(text, 200)
   .replace(/\b[a-z0-9_.-]+:(?=[a-z])/g, '')
 
 /**
- * on.note(文字, 要不要马上讲)、on.chat({user, text})、on.leak(说明)。
+ * on.note(文字, 要不要马上讲, 从哪来)、on.chat({user, text})、on.leak(说明)。
  * on.fact(发生的事)：一件事结束了，或者死了，给场记用。
  * tick() 由外面定时调；now 和 open 能换，好测。
  */
@@ -329,7 +329,8 @@ export function createGame(ctx, { url = 'http://127.0.0.1:8766/mcp', dir, blocke
     // 被她自己换掉的、几秒就完的小动作，不用专门叫她
     const quiet = e.kind === 'finished' && (e.status === 'cancelled' || SMALL.has(e.ability) && e.status === 'done')
     if (WAKES.has(e.kind) && !quiet) wake = true
-    if (Object.hasOwn(NEWS, e.kind)) on.note(plain(e.message), NEWS[e.kind])
+    // 死了是要紧事，插到游戏闲话前面。看见新东西、换了维度也值得讲，等手上这段念完
+    if (Object.hasOwn(NEWS, e.kind)) on.note(plain(e.message), NEWS[e.kind], e.kind === 'character_died' ? 'event' : undefined)
   }
   function takeChat(e) {
     // 私聊不上直播；系统消息不是谁说的话
@@ -375,7 +376,7 @@ export function createGame(ctx, { url = 'http://127.0.0.1:8766/mcp', dir, blocke
     if (!line || /^[（(「]?无[」)）。]*$/.test(line) || blocked(line)) return
     said = [...said, line].slice(-5)
     doing = line
-    on.note(line, true)
+    on.note(line, true, 'said')
   }
   function failed(why) {
     error = why

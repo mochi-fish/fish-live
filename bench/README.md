@@ -111,7 +111,7 @@ Node 22 以上就行，不用装依赖。`npm run bench` 也一样，参数写�
 | id | 变差了会怎样 |
 |---|---|
 | `game.order` | 她说去砍树，动手的那一面半天没动 |
-| `game.alert` | 死了、被袭击了，她还在讲别的。RimWorld 没有推送，要隔一会儿去问。Minecraft 的事现在没标成要紧的，得等前面的念完，所以更慢 |
+| `game.alert` | 死了、被袭击了，她还在讲别的。RimWorld 没有推送，要隔一会儿去问。|
 | `start.load` | DSH 起得慢 |
 
 ## 没量的

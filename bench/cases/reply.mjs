@@ -53,6 +53,7 @@ function talker(size, { attached, order } = {}) {
     if (text.includes('开播了')) return reply(OPEN.join(''), OPEN[0])
     talk++ // 游戏闲话
     const lines = [1, 2, 3].map(i => `第${talk}段闲话的第${i}句，讲讲刚才干的活。`)
+    for (const [what, seen] of s.alerts) if (text.includes(what)) seen.last = lines.at(-1)
     return reply(lines.join(''), lines[0])
   }
   return s
@@ -142,10 +143,14 @@ async function gameShow(size, nth, out) {
 
       await delay(spread(nth * size.rounds + n, size.goalMs))
       const news = `你第${n}次倒下了`
-      her.alerts.set(news, Promise.withResolvers())
+      const alert = Promise.withResolvers()
+      her.alerts.set(news, alert)
       const at = now()
       mod.emit({ kind: 'character_died', goal_id: 0, message: news })
-      out.death.push(await within(her.alerts.get(news).promise, '要紧事') - at)
+      out.death.push(await within(alert.promise, '要紧事') - at)
+      // 讲完这件要紧事，再闲聊一阵，才来下一轮：弹幕不打断要紧事，混进去量的就不是闲话了
+      await stage.over(alert.last)
+      await delay(size.goalMs * 2)
     }
   } finally {
     stage.close()
