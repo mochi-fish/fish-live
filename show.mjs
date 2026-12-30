@@ -193,9 +193,15 @@ export function createShow(ctx, config, directory, { open = openSession, openGam
     skip(voice.cut(1))
   }
 
+  /** 方括号里哪些是标记、不念 */
+  const marked = () => ({ cues: [NEXT, '平常', ...model?.cues ?? []], guess: model?.cues.length > 0 })
+
   /** 她这一次开口：切句、挡敏感词、排队。[游戏：…] 总不念；另开的会话没有工具，靠它派活 */
-  function speaker(priority, reply, max = c.maxReply ?? (desk ? 600 : 150)) {
-    return splitter({ min: c.minSentence, max }, (sentence, marks) => {
+  function speaker(priority, reply, { max = c.maxReply ?? (desk ? 600 : 150), asis } = {}) {
+    return splitter({
+      min: c.minSentence, max, asis, ...marked(),
+      names: () => seen.map(p => p.user), // 递给她的弹幕、礼物、公屏里的名字都在这里，进房的不报名字
+    }, (sentence, marks) => {
       if (marks.includes(NEXT) && jumped !== reply) { jumped = reply; enter(rundown.next(), 'her') }
       if (blocked(sentence)) return record({ type: 'blocked' })
       if (reply === stale) return skip([sentence])
@@ -238,7 +244,7 @@ export function createShow(ctx, config, directory, { open = openSession, openGam
   }
 
   const on = {
-    text(t, delta) { if (thinking?.turn !== t || phase !== 'live') return; thinking.said ||= delta.trim() !== ''; thinking.split.push(delta) },
+    text(t, delta) { if (thinking?.turn !== t || phase !== 'live') return; thinking.split.push(delta) },
     speak(t, key) {
       if (phase === 'muted') return MUTED
       if (phase !== 'live') return '现在没在直播。'
@@ -382,8 +388,8 @@ export function createShow(ctx, config, directory, { open = openSession, openGam
         question: { type: 'string', description: '要问什么，一句话' },
       }, required: ['say', 'question'], additionalProperties: false },
       run({ say, question }) {
-        // 她常常不先说话就直接来问，那样观众要干等一轮。让她在这里带一句
-        if (say && !thinking?.said) thinking?.split.push(String(say))
+        // 她常常不先说话就直接来问，那样观众要干等一轮。让她在这里带一句。只写了「（想了想）」的也算没说
+        if (say && thinking?.split.mute) thinking.split.push(String(say))
         return wonder(clean(question, 300))
       },
     },
@@ -442,7 +448,9 @@ export function createShow(ctx, config, directory, { open = openSession, openGam
       if (!said.length) return carry.drop(show.id)
       if (!stage.dirty) {
         const guests = guestsOf(show.entries)
-        const wrote = checkRecap(await stage.write(recapText(guests, said), 180_000), said)
+        // 她可能叫到的人都算，公屏上的也在内，比 guests 多
+        const names = [...new Set(show.entries.filter(e => e.type === 'event' && e.user).map(e => e.user))]
+        const wrote = checkRecap(await stage.write(recapText(guests, said), 180_000), said, { names, ...marked() })
         carry.put(show.id, { ...wrote, missed: guests.filter(name => !wrote.text.includes(name)) })
       }
     } catch { /* 没写成：交的时候拿念过的话顶上 */ } finally { await stage.close() }
@@ -796,7 +804,7 @@ export function createShow(ctx, config, directory, { open = openSession, openGam
       director.tell(`【导播】主人想请你说这句：${JSON.stringify(text)}。你认就直接用自己的话跟观众说，不认就不说。别回我，你写的每个字都会念出去。`)
       return state()
     }
-    const { push, end } = speaker(2, 'owner' + ++spoken, Infinity)
+    const { push, end } = speaker(2, 'owner' + ++spoken, { max: Infinity, asis: true })
     push(text)
     end()
     aside = [...aside, text].slice(-5)

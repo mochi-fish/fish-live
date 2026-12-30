@@ -8,7 +8,7 @@ import { simulate } from '../sim.mjs'
 export const cases = {
   'danmaku.wait': { title: '弹幕从进来到递给她，等了多久（她每次想 3 秒、说 3 句）', unit: 's', noise: 0.5 },
   'danmaku.paid': { title: '刷屏时，醒目留言和上舰她看到了几成', floor: 100 },
-  'danmaku.gift': { title: '刷屏时，花钱的礼物她看到了几成', floor: 5 },
+  'danmaku.gift': { title: '刷屏时，花钱的礼物她看到了几成，算进总数的也算', floor: 100 },
   'danmaku.asked': { title: '刷屏时，点名问她的弹幕她看到了几成', floor: 5 },
   'danmaku.over_spam': { title: '几个人刷同一句话时，别人的弹幕她看到了几成', floor: 35 },
   'danmaku.over_game': { title: '游戏公屏刷屏时，直播间的弹幕她看到了几成', floor: 100 },
@@ -33,11 +33,12 @@ export async function run(mode) {
   const results = []
   /** 播一段，弹幕停了再多播一会儿，让攒着的都递出去。kinds：每项看哪几种弹幕 */
   async function part(events, seconds, kinds, params) {
-    const { waits, counted, close } = await simulate(events, { minutes: seconds / 60 + 1.5 })
+    const { waits, counted, gifts, close } = await simulate(events, { minutes: seconds / 60 + 1.5 })
     await close()
     for (const [id, what] of Object.entries(kinds)) {
       const mine = events.filter(e => what.includes(e.what))
-      results.push({ id, value: mine.filter(e => waits.has(e.id)).length / mine.length * 100, n: mine.length, params })
+      const told = id === 'danmaku.gift' ? gifts : 0 // 礼物太多时，没单列的告诉她一共几个
+      results.push({ id, value: (mine.filter(e => waits.has(e.id)).length + told) / mine.length * 100, n: mine.length, params })
     }
     return { counted, missing: events.length - waits.size }
   }

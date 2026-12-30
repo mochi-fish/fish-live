@@ -12,7 +12,7 @@ const THINK_MS = 3000
 
 /**
  * events 是 data.mjs 排好的弹幕，按时间递进去。她每次想 3 秒、说 3 句。
- * 返回 { show, host, waits: Map(弹幕编号 → 等了多少毫秒才递给她), counted: 告诉她「另有几条没列」加起来, close }
+ * 返回 { show, host, waits: Map(弹幕编号 → 等了多少毫秒才递给她), counted: 告诉她「另有几条没列」加起来, gifts: 其中有几个是只说了总数的礼物, close }
  */
 export async function simulate(events, { minutes, before = () => {} }) {
   const { fetch } = globalThis
@@ -34,7 +34,7 @@ export async function simulate(events, { minutes, before = () => {} }) {
     : new Response('', { status: 405 })
 
   const sent = new Map(events.map(e => [e.id, e.at]))
-  const out = { waits: new Map(), counted: 0 }
+  const out = { waits: new Map(), counted: 0, gifts: 0 }
   let replies = 0
   const host = out.host = createHost({
     wait,
@@ -42,6 +42,7 @@ export async function simulate(events, { minutes, before = () => {} }) {
       if (text.includes('开播了')) return { think: THINK_MS, say: '大家晚上好呀，欢迎来到直播间。' }
       for (const [, id] of text.matchAll(/(m\d+)(?=["月 ])/g)) if (sent.has(id) && !out.waits.has(id)) out.waits.set(id, clock - sent.get(id))
       for (const [, n] of text.matchAll(/另有 (\d+) 条没列/g)) out.counted += Number(n)
+      for (const [, n] of text.matchAll(/没列的还有 (\d+) 个/g)) { out.counted += Number(n); out.gifts += Number(n) }
       replies++
       return { think: THINK_MS, mull: '想一想该回哪一条。'.repeat(30), say: [1, 2, 3].map(i => `这是第${replies}次回大家的第${i}句话呀。`).join('') }
     },

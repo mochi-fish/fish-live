@@ -19,6 +19,10 @@ export const PACE = {
 const KINDS = { chat: '弹幕', gift: '礼物', guard: '上舰', sc: '醒目留言', mc: '游戏公屏' }
 const viewer = e => e.kind !== 'mc' // 直播间来的，不是游戏公屏
 const urgent = e => e.kind === 'sc' || e.kind === 'guard'
+const isGift = e => e.kind === 'gift'
+const MAX_GIFTS = 10 // 一批里最多单列这么多份礼物
+const GIFT = /^(.*?)(?: ×(\d+))?$/ // 「送了小电视 ×3」：送了什么，几个
+const money = n => Number(n.toFixed(2)) // 几个 0.1 加起来会多出一串零头
 
 /** 外面来的一条事件 → 干净的一条；不能用的返回 undefined。 */
 export function normalize(raw, blocked = () => false) {
@@ -27,19 +31,28 @@ export function normalize(raw, blocked = () => false) {
   const text = clean(raw?.text, urgent({ kind }) ? 200 : 100)
   if (!text && kind !== 'guard' && kind !== 'gift') return
   if (blocked(user) || blocked(text)) return
-  return { kind, user, text, ...raw.yuan > 0 && { yuan: raw.yuan } }
+  return { kind, user, text, ...raw.yuan > 0 && { yuan: Number(raw.yuan) } } // 控制台送来的可能是字，礼物的钱要相加
 }
 
 /**
  * 一批事件 → 递给她的话。每一条都会留在会话里，所以只写事情，规矩开播时讲过。别人说的用 JSON 字符串包着，她看得出哪些是别人说的。
  * 直播间的观众和游戏公屏的玩家是两拨人，分两段写。omitted：两边各有几条没列
+ * 礼物太多时只列最贵的几份，别的说清楚一共多少，不然一刷礼物，这一段就没个头
  */
 export function batchText(events, omitted = {}) {
-  const say = e => `${JSON.stringify(e.user)}：${JSON.stringify(e.text)}`
+  const say = e => `${JSON.stringify(e.user)}：${JSON.stringify(e.text)}${e.times > 1 && e.yuan ? `（一共 ${money(e.yuan)} 元）` : ''}`
+  const gifts = events.filter(isGift).sort((a, b) => b.yuan - a.yuan)
+  const top = gifts.slice(0, MAX_GIFTS)
+  const rest = gifts.slice(MAX_GIFTS)
+  const sum = key => rest.reduce((n, e) => n + e[key], 0)
+  const people = new Set(rest.map(e => e.id ?? e.user)).size
+  const yuan = money(sum('yuan'))
+  const summary = `（礼物太多，只列了最贵的 ${MAX_GIFTS} 份。没列的还有 ${sum('num')} 个，是 ${people} 个人送的${yuan ? `，一共 ${yuan} 元` : ''}）`
+  const live = events.filter(e => isGift(e) ? top.includes(e) : viewer(e)).map(e => `- ${KINDS[e.kind]} ${say(e)}`)
   const part = (head, lines, more, name) => lines.length || more
     ? [head, ...lines, ...more ? [`（${name}太多，另有 ${more} 条没列）`] : []] : []
   return [
-    ...part('【直播间】', events.filter(viewer).map(e => `- ${KINDS[e.kind]} ${say(e)}`), omitted.live, '弹幕'),
+    ...part('【直播间】', rest.length ? [...live, summary] : live, omitted.live, '弹幕'),
     ...part('【游戏公屏】', events.filter(e => !viewer(e)).map(e => `- ${say(e)}`), omitted.mc, '公屏的话'),
   ].join('\n')
 }
@@ -84,14 +97,27 @@ export function createDirector({ ask, busy, backlog, blocked, now = Date.now, pa
       if (!pending.some(viewer)) first = t
       last = t
     }
-    pending.push(event)
-    if (pending.length > p.batchSize) {
-      // 满了先丢公屏闲聊，再丢最早的普通弹幕，醒目留言和上舰不丢
+    if (isGift(event)) hold(event, raw.id)
+    else pending.push(event)
+    // 礼物不占弹幕的位置：不会被弹幕挤掉，刷礼物也挤不掉弹幕
+    if (pending.filter(e => !isGift(e)).length > p.batchSize) {
+      // 满了先丢公屏闲聊，再丢最早的普通弹幕，醒目留言、上舰和礼物不丢
       const chat = pending.findIndex(e => !viewer(e))
-      const i = chat >= 0 ? chat : pending.findIndex(e => !urgent(e))
+      const i = chat >= 0 ? chat : pending.findIndex(e => !urgent(e) && !isGift(e))
       if (i >= 0) { omitted[viewer(pending[i]) ? 'live' : 'mc']++; pending.splice(i, 1); count.omitted++ }
     }
     return event
+  }
+
+  /** 攒一份礼物。同一个人在这一批里又送了同一样，加到前一份上。场记和舞台页还是一份一份的，所以不动 event */
+  function hold(event, id) {
+    const [, name, num = 1] = event.text.match(GIFT)
+    const what = name || '送了礼物' // 控制台、别的程序递来的可能没写是什么
+    let same = pending.find(e => isGift(e) && e.id === id && e.user === event.user && e.what === what)
+    if (!same) pending.push(same = { ...event, id, what, num: 0, yuan: 0, times: 0 })
+    same.num += Number(num)
+    same.yuan += event.yuan ?? 0
+    if (++same.times > 1 || !name) same.text = same.num > 1 ? `${what} ×${same.num}` : what
   }
 
   /**

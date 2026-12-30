@@ -1,0 +1,722 @@
+{
+ "schema": "mochi-bench/1",
+ "repo": "fish-live",
+ "commit": "012290bd899d93b6166659c1dbc8f0a275cbc923",
+ "dirty": true,
+ "date": "2026-12-30T06:45:38.896Z",
+ "env": {
+  "runtime": "node v24.24.0",
+  "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+  "cores": 4,
+  "os": "Linux 6.18.44-fc-v5796"
+ },
+ "mode": "default",
+ "results": [
+  {
+   "id": "reply.total",
+   "title": "弹幕来了到她出声，插件多花的（减掉攒弹幕、模型、语音服务）",
+   "kind": "speed",
+   "unit": "ms",
+   "better": "lower",
+   "n": 16,
+   "p50": 161.7,
+   "p95": 318.4,
+   "min": 53.02,
+   "params": {
+    "session": "apart",
+    "quietMs": 3000
+   }
+  },
+  {
+   "id": "reply.handoff",
+   "title": "其中：攒够 3 秒以后，多久才把请求发给模型",
+   "kind": "speed",
+   "unit": "ms",
+   "better": "lower",
+   "n": 16,
+   "p50": 139.2,
+   "p95": 295.9,
+   "min": 27.22,
+   "params": {
+    "session": "apart",
+    "quietMs": 3000
+   }
+  },
+  {
+   "id": "reply.speak",
+   "title": "其中：第一句写完，到舞台页拿到声音",
+   "kind": "speed",
+   "unit": "ms",
+   "better": "lower",
+   "n": 16,
+   "p50": 23.95,
+   "p95": 29.43,
+   "min": 22.51,
+   "params": {
+    "session": "apart"
+   }
+  },
+  {
+   "id": "reply.open",
+   "title": "点「开播」到她出声，插件多花的",
+   "kind": "speed",
+   "unit": "ms",
+   "better": "lower",
+   "n": 8,
+   "p50": 22.46,
+   "p95": 56.58,
+   "min": 16.7,
+   "params": {
+    "session": "apart"
+   }
+  },
+  {
+   "id": "reply.total",
+   "title": "弹幕来了到她出声，插件多花的（减掉攒弹幕、模型、语音服务）",
+   "kind": "speed",
+   "unit": "ms",
+   "better": "lower",
+   "n": 16,
+   "p50": 132.5,
+   "p95": 284.8,
+   "min": 5.163,
+   "params": {
+    "session": "attached",
+    "quietMs": 3000
+   }
+  },
+  {
+   "id": "reply.handoff",
+   "title": "其中：攒够 3 秒以后，多久才把请求发给模型",
+   "kind": "speed",
+   "unit": "ms",
+   "better": "lower",
+   "n": 16,
+   "p50": 128.1,
+   "p95": 280.9,
+   "min": 2.497,
+   "params": {
+    "session": "attached",
+    "quietMs": 3000
+   }
+  },
+  {
+   "id": "reply.speak",
+   "title": "其中：第一句写完，到舞台页拿到声音",
+   "kind": "speed",
+   "unit": "ms",
+   "better": "lower",
+   "n": 16,
+   "p50": 4.401,
+   "p95": 9.583,
+   "min": 2.666,
+   "params": {
+    "session": "attached"
+   }
+  },
+  {
+   "id": "reply.open",
+   "title": "点「开播」到她出声，插件多花的",
+   "kind": "speed",
+   "unit": "ms",
+   "better": "lower",
+   "n": 8,
+   "p50": 39.12,
+   "p95": 53,
+   "min": 30.87,
+   "params": {
+    "session": "attached"
+   }
+  },
+  {
+   "id": "reply.sentence_gap",
+   "title": "同一次回复里，上一句念完到下一句出声",
+   "kind": "speed",
+   "unit": "ms",
+   "better": "lower",
+   "n": 32,
+   "p50": 2.469,
+   "p95": 3.506,
+   "min": 1.416,
+   "params": {}
+  },
+  {
+   "id": "reply.turn_gap",
+   "title": "一次回复念完，隔够 1.7 秒以后，下一次又让人多等的",
+   "kind": "speed",
+   "unit": "ms",
+   "better": "lower",
+   "n": 32,
+   "p50": 22.24,
+   "p95": 241.9,
+   "min": 11.77,
+   "params": {}
+  },
+  {
+   "id": "reply.over_chatter",
+   "title": "她正讲着游戏闲话时来了弹幕，到她出声回（含攒弹幕，减掉模型、语音服务）",
+   "kind": "speed",
+   "unit": "ms",
+   "better": "lower",
+   "n": 16,
+   "p50": 2981,
+   "p95": 5509,
+   "min": 703.7,
+   "params": {
+    "quietMs": 3000
+   }
+  },
+  {
+   "id": "game.order",
+   "title": "她写了 [游戏：…]，到动手那一面接到活",
+   "kind": "speed",
+   "unit": "ms",
+   "better": "lower",
+   "n": 16,
+   "p50": 241.5,
+   "p95": 1142,
+   "min": 239.7,
+   "params": {
+    "game": "minecraft"
+   }
+  },
+  {
+   "id": "game.alert",
+   "title": "游戏里出了要紧事，到递给台上的她",
+   "kind": "speed",
+   "unit": "ms",
+   "better": "lower",
+   "n": 16,
+   "p50": 138.2,
+   "p95": 276.9,
+   "min": 4.311,
+   "params": {
+    "game": "minecraft"
+   }
+  },
+  {
+   "id": "game.alert",
+   "title": "游戏里出了要紧事，到递给台上的她",
+   "kind": "speed",
+   "unit": "ms",
+   "better": "lower",
+   "n": 16,
+   "p50": 1074,
+   "p95": 1996,
+   "min": 415.8,
+   "params": {
+    "game": "rimworld"
+   }
+  },
+  {
+   "id": "voice.intact",
+   "title": "语音服务四次坏一次：每句都按次序念一遍，实在念不成的都报了",
+   "kind": "quality",
+   "unit": "%",
+   "better": "higher",
+   "n": 216,
+   "value": 100,
+   "floor": 100,
+   "params": {}
+  },
+  {
+   "id": "voice.recover",
+   "title": "语音服务断了一阵，好了以后又过多久才出声",
+   "kind": "speed",
+   "unit": "ms",
+   "better": "lower",
+   "n": 8,
+   "p50": 1059,
+   "p95": 1077,
+   "min": 45.86,
+   "params": {
+    "longest": 12000
+   }
+  },
+  {
+   "id": "voice.knocks",
+   "title": "语音服务断着的时候，一共去试了几次",
+   "kind": "speed",
+   "unit": "次",
+   "better": "lower",
+   "n": 1,
+   "p50": 8,
+   "p95": 8,
+   "min": 8,
+   "params": {
+    "down": 12000
+   }
+  },
+  {
+   "id": "voice.lead",
+   "title": "第一块声音来了以后，攒多久才开始放",
+   "kind": "speed",
+   "unit": "ms",
+   "better": "lower",
+   "n": 12,
+   "p50": 1211,
+   "p95": 2090,
+   "min": 1210,
+   "params": {
+    "slow": 1.1
+   }
+  },
+  {
+   "id": "voice.stall",
+   "title": "一句话念到一半断断续续，一共停了多久",
+   "kind": "speed",
+   "unit": "ms",
+   "better": "lower",
+   "n": 12,
+   "p50": 0,
+   "p95": 0,
+   "min": 0,
+   "params": {
+    "slow": 1.1
+   }
+  },
+  {
+   "id": "voice.lead",
+   "title": "第一块声音来了以后，攒多久才开始放",
+   "kind": "speed",
+   "unit": "ms",
+   "better": "lower",
+   "n": 12,
+   "p50": 1431,
+   "p95": 2471,
+   "min": 1431,
+   "params": {
+    "slow": 1.3
+   }
+  },
+  {
+   "id": "voice.stall",
+   "title": "一句话念到一半断断续续，一共停了多久",
+   "kind": "speed",
+   "unit": "ms",
+   "better": "lower",
+   "n": 12,
+   "p50": 136.4,
+   "p95": 1260,
+   "min": 0,
+   "params": {
+    "slow": 1.3
+   }
+  },
+  {
+   "id": "danmaku.push",
+   "title": "一条弹幕到出现在舞台页上（弹幕姬转来的，开着三个舞台页）",
+   "kind": "speed",
+   "unit": "ms",
+   "better": "lower",
+   "n": 200,
+   "p50": 0.9646,
+   "p95": 1.268,
+   "min": 0.6614,
+   "params": {}
+  },
+  {
+   "id": "danmaku.burst",
+   "title": "B 站一下子送来一大批，到最后一条出现在舞台页上",
+   "kind": "speed",
+   "unit": "ms",
+   "better": "lower",
+   "n": 5,
+   "p50": 18.67,
+   "p95": 29.84,
+   "min": 11.71,
+   "params": {
+    "burst": 400
+   }
+  },
+  {
+   "id": "danmaku.once",
+   "title": "两条路同时收，每条正好出现一次的",
+   "kind": "quality",
+   "unit": "%",
+   "better": "higher",
+   "n": 2000,
+   "value": 100,
+   "floor": 100,
+   "params": {
+    "burst": 400
+   }
+  },
+  {
+   "id": "danmaku.paid",
+   "title": "刷屏时，醒目留言和上舰她看到了几成",
+   "kind": "quality",
+   "unit": "%",
+   "better": "higher",
+   "n": 20,
+   "value": 100,
+   "floor": 100,
+   "params": {
+    "perSecond": 100,
+    "seconds": 10
+   }
+  },
+  {
+   "id": "danmaku.gift",
+   "title": "刷屏时，花钱的礼物她看到了几成，算进总数的也算",
+   "kind": "quality",
+   "unit": "%",
+   "better": "higher",
+   "n": 20,
+   "value": 100,
+   "floor": 100,
+   "params": {
+    "perSecond": 100,
+    "seconds": 10
+   }
+  },
+  {
+   "id": "danmaku.asked",
+   "title": "刷屏时，点名问她的弹幕她看到了几成",
+   "kind": "quality",
+   "unit": "%",
+   "better": "higher",
+   "n": 100,
+   "value": 5,
+   "floor": 5,
+   "params": {
+    "perSecond": 100,
+    "seconds": 10
+   }
+  },
+  {
+   "id": "danmaku.over_spam",
+   "title": "几个人刷同一句话时，别人的弹幕她看到了几成",
+   "kind": "quality",
+   "unit": "%",
+   "better": "higher",
+   "n": 120,
+   "value": 35,
+   "floor": 35,
+   "params": {
+    "perSecond": 5,
+    "seconds": 300
+   }
+  },
+  {
+   "id": "danmaku.over_game",
+   "title": "游戏公屏刷屏时，直播间的弹幕她看到了几成",
+   "kind": "quality",
+   "unit": "%",
+   "better": "higher",
+   "n": 120,
+   "value": 100,
+   "floor": 100,
+   "params": {
+    "perSecond": 5,
+    "seconds": 300
+   }
+  },
+  {
+   "id": "danmaku.counted",
+   "title": "没递给她的，都算进「另有几条没列」里告诉她了",
+   "kind": "quality",
+   "unit": "%",
+   "better": "higher",
+   "n": 900,
+   "value": 100,
+   "floor": 100,
+   "params": {
+    "perSecond": 100,
+    "seconds": 10
+   }
+  },
+  {
+   "id": "danmaku.wait",
+   "title": "弹幕从进来到递给她，等了多久（她每次想 3 秒、说 3 句）",
+   "kind": "speed",
+   "unit": "s",
+   "better": "lower",
+   "n": 3667,
+   "p50": 5.556,
+   "p95": 12.6,
+   "min": 0.1002,
+   "params": {
+    "minutes": 240
+   }
+  },
+  {
+   "id": "long.check",
+   "title": "播了很久以后，每次请求发出去前核对隔离（最后五十次）",
+   "kind": "speed",
+   "unit": "ms",
+   "better": "lower",
+   "n": 50,
+   "p50": 1.35,
+   "p95": 1.822,
+   "min": 1.218,
+   "params": {
+    "minutes": 240
+   }
+  },
+  {
+   "id": "long.heap",
+   "title": "播这么久，插件多占的内存",
+   "kind": "speed",
+   "unit": "MB",
+   "better": "lower",
+   "n": 8939,
+   "value": 2.865,
+   "params": {
+    "minutes": 240
+   }
+  },
+  {
+   "id": "long.state_size",
+   "title": "播了很久以后，控制台每秒取一次的状态有多大",
+   "kind": "speed",
+   "unit": "KB",
+   "better": "lower",
+   "n": 1,
+   "value": 6.855,
+   "params": {
+    "minutes": 240
+   }
+  },
+  {
+   "id": "words.cuts",
+   "title": "切句：该在哪儿断就在哪儿断",
+   "kind": "quality",
+   "unit": "%",
+   "better": "higher",
+   "n": 21,
+   "value": 100,
+   "floor": 100,
+   "params": {}
+  },
+  {
+   "id": "words.steady",
+   "title": "同一段话不管模型怎么一截一截地给，念出来都一样",
+   "kind": "quality",
+   "unit": "%",
+   "better": "higher",
+   "n": 7130,
+   "value": 100,
+   "floor": 100,
+   "params": {}
+  },
+  {
+   "id": "words.silent",
+   "title": "表情标记、派的活、星号井号，没念出来也没弄丢",
+   "kind": "quality",
+   "unit": "%",
+   "better": "higher",
+   "n": 20,
+   "value": 100,
+   "floor": 100,
+   "params": {}
+  },
+  {
+   "id": "words.slips",
+   "title": "她没守规矩写了动作括号、表情符号、网址，没念出来的",
+   "kind": "quality",
+   "unit": "%",
+   "better": "higher",
+   "n": 8,
+   "value": 100,
+   "floor": 100,
+   "params": {}
+  },
+  {
+   "id": "words.tidy",
+   "title": "同上，题更多更杂：该去的去掉，别的一个字不少",
+   "kind": "quality",
+   "unit": "%",
+   "better": "higher",
+   "n": 306,
+   "value": 97.71,
+   "floor": 96,
+   "params": {}
+  },
+  {
+   "id": "words.meant",
+   "title": "长得像动作、排版，其实是真要说的，一个字没漏",
+   "kind": "quality",
+   "unit": "%",
+   "better": "higher",
+   "n": 318,
+   "value": 99.37,
+   "floor": 99,
+   "params": {}
+  },
+  {
+   "id": "words.first_cut",
+   "title": "她写到第几个字，第一句才送去合成",
+   "kind": "speed",
+   "unit": "字",
+   "better": "lower",
+   "n": 200,
+   "p50": 20,
+   "p95": 24,
+   "min": 14,
+   "params": {}
+  },
+  {
+   "id": "words.blocked",
+   "title": "敏感词换着花样写，拦下来的",
+   "kind": "quality",
+   "unit": "%",
+   "better": "higher",
+   "n": 26,
+   "value": 76.92,
+   "floor": 76,
+   "params": {}
+  },
+  {
+   "id": "words.passed",
+   "title": "平常的弹幕，没被误拦的",
+   "kind": "quality",
+   "unit": "%",
+   "better": "higher",
+   "n": 39,
+   "value": 94.87,
+   "floor": 94,
+   "params": {}
+  },
+  {
+   "id": "words.plain",
+   "title": "游戏里的话，坐标和编号去干净了的",
+   "kind": "quality",
+   "unit": "%",
+   "better": "higher",
+   "n": 11,
+   "value": 100,
+   "floor": 100,
+   "params": {}
+  },
+  {
+   "id": "archive.recall",
+   "title": "想不起来的事，翻一遍以前所有的场记（文件在系统缓存里）",
+   "kind": "speed",
+   "unit": "ms",
+   "better": "lower",
+   "n": 10,
+   "p50": 2.543,
+   "p95": 10.4,
+   "min": 1.413,
+   "params": {
+    "shows": 30,
+    "replies": 300
+   }
+  },
+  {
+   "id": "archive.recall_stall",
+   "title": "翻的时候，正在播的这边最长卡住多久",
+   "kind": "speed",
+   "unit": "ms",
+   "better": "lower",
+   "n": 10,
+   "p50": 2.538,
+   "p95": 5.269,
+   "min": 1.408,
+   "params": {
+    "shows": 30,
+    "replies": 300
+   }
+  },
+  {
+   "id": "archive.recall",
+   "title": "想不起来的事，翻一遍以前所有的场记（文件在系统缓存里）",
+   "kind": "speed",
+   "unit": "ms",
+   "better": "lower",
+   "n": 10,
+   "p50": 130.2,
+   "p95": 140.5,
+   "min": 120.8,
+   "params": {
+    "shows": 30,
+    "replies": 300,
+    "first": true
+   }
+  },
+  {
+   "id": "archive.recall_stall",
+   "title": "翻的时候，正在播的这边最长卡住多久",
+   "kind": "speed",
+   "unit": "ms",
+   "better": "lower",
+   "n": 10,
+   "p50": 9.305,
+   "p95": 13.46,
+   "min": 7.781,
+   "params": {
+    "shows": 30,
+    "replies": 300,
+    "first": true
+   }
+  },
+  {
+   "id": "archive.recall_hit",
+   "title": "以前说过的事，换个问法也翻得到的",
+   "kind": "quality",
+   "unit": "%",
+   "better": "higher",
+   "n": 24,
+   "value": 83.33,
+   "floor": 83,
+   "params": {
+    "shows": 30,
+    "replies": 300
+   }
+  },
+  {
+   "id": "archive.shows",
+   "title": "重启以后头一次打开场次列表",
+   "kind": "speed",
+   "unit": "ms",
+   "better": "lower",
+   "n": 10,
+   "p50": 9.637,
+   "p95": 13.04,
+   "min": 7.172,
+   "params": {
+    "shows": 30,
+    "replies": 300
+   }
+  },
+  {
+   "id": "archive.show",
+   "title": "打开以前的一场（统计和最后一页）",
+   "kind": "speed",
+   "unit": "ms",
+   "better": "lower",
+   "n": 10,
+   "p50": 3.122,
+   "p95": 3.711,
+   "min": 2.659,
+   "params": {
+    "shows": 30,
+    "replies": 300
+   }
+  },
+  {
+   "id": "archive.recap",
+   "title": "下播后的场记：真答应过的留下，编的去掉，判对的",
+   "kind": "quality",
+   "unit": "%",
+   "better": "higher",
+   "n": 19,
+   "value": 89.47,
+   "floor": 89,
+   "params": {}
+  },
+  {
+   "id": "start.load",
+   "title": "新进程里加载插件，到控制台打得开",
+   "kind": "speed",
+   "unit": "ms",
+   "better": "lower",
+   "n": 15,
+   "p50": 48.88,
+   "p95": 52.49,
+   "min": 37.73,
+   "params": {}
+  }
+ ]
+}

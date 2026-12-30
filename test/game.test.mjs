@@ -44,7 +44,7 @@ async function playing(t, options = {}, world) {
   const b = brain()
   const notes = []
   const chats = []
-  const game = createGame({}, { url: mod.url, dir: '/x', startMs: 0, open: b.open, blocked: blocker(['坏词']), on: { note: (text, talk) => notes.push({ text, talk }), chat: c => chats.push(c), leak() {} }, ...options })
+  const game = createGame({}, { url: mod.url, dir: '/x', startMs: 0, open: b.open, blocked: blocker(['坏词']), on: { note: (text, talk, from) => notes.push({ text, talk, from }), chat: c => chats.push(c), leak() {} }, ...options })
   const timer = setInterval(game.tick, 5)
   t.after(async () => { clearInterval(timer); await game.stop(); mod.close() })
   await game.start()
@@ -274,7 +274,7 @@ test('玩一会儿：进世界、派活、做完叫醒、说一句给直播间',
   const made = JSON.parse(await b.use('execute', { goal: { ability: 'maicraft:obtain' } }))
   assert.equal(made.data.goal_id, 1)
   b.end('去砍树啦')
-  assert.deepEqual(notes.at(-1), { text: '去砍树啦', talk: true })
+  assert.deepEqual(notes.at(-1), { text: '去砍树啦', talk: true, from: 'said' })
   await until(() => game.state().goals === 1, '目标在做')
 
   mod.finish(1, 'done', '拿到 4 个橡木原木')
@@ -298,6 +298,12 @@ test('玩一会儿：进世界、派活、做完叫醒、说一句给直播间',
   mod.emit({ kind: 'character_died', message: '角色死了（1, 2, 3）' })
   await until(() => notes.at(-1).text === '角色死了', '死了马上讲')
   await until(() => b.said.length === 4, '死了叫醒')
+  assert.deepEqual(notes.at(-1), { text: '角色死了', talk: true, from: 'event' })
+  // 只有死了算要紧事。看见新东西、换了维度也讲，但不打断她正说的
+  mod.emit({ kind: 'discovered', message: '看见一座村庄' })
+  mod.emit({ kind: 'dimension_changed', message: '到了下界' })
+  await until(() => notes.at(-1).text === '到了下界', '别的新鲜事')
+  assert.deepEqual(notes.slice(-2).map(n => [n.talk, n.from]), [[true, undefined], [true, undefined]])
 })
 
 test('手上有事时新目标排队，做完接着下；写错的当场说；now 才马上换', async t => {

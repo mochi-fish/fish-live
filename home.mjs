@@ -1,4 +1,5 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { speakable } from './speech.mjs'
 import { MUTED, squash } from './text.mjs'
 
 // 另开会话播的时候，直播那条会话（现场）和她平时那条大会话（本体）之间递的几样东西：
@@ -80,8 +81,8 @@ ${vows.map(line => '- ' + line).join('\n')}` : ''}`
 const NONE = /^[\s\-*•（(]*(?:这场|本场|今天)?(?:也)?(?:都)?(?:没有?|无|暂无|没什么)(?:新|正经|正式|明确|特别|真正|具体)*(?:答应|承诺|什么|了|的|过|$|[。，）)])/
 const PROMISE = /←\s*[「『“"](.+)[」』”"]\s*$/
 
-/** 场记里带原话的行，逐条和念出口的话对。said 是这场念过的每一句。返回 { text, dropped } */
-export function checkRecap(text, said) {
+/** 场记里带原话的行，逐条和念出口的话对。said 是这场念过的每一句；names 是这场来过的人，cues、guess 和念的时候给的一样，见 speech.mjs。返回 { text, dropped } */
+export function checkRecap(text, said, { names = [], cues, guess } = {}) {
   const all = squash(said.join(''))
   let promises = false
   let dropped = 0
@@ -89,9 +90,12 @@ export function checkRecap(text, said) {
     if (/^[#*\s]*答应过的/.test(line)) { promises = true; return true }
     if (/^[#*\s]*(?:做了什么|认识了谁|没做完的|没想起来的)/.test(line)) promises = false
     if (!promises || !line.trim() || !line.includes('←') && NONE.test(line)) return true
-    const quote = squash(PROMISE.exec(line.trim())?.[1] ?? '')
+    // 她照抄的是自己写的，里面可能有没念出来的动作、网址，照念之前那样收拾一遍再对
+    const quote = PROMISE.exec(line.trim())?.[1] ?? ''
+    // 名字里的 QAQ 念的时候留着；叫早了、那人还没出现过的，那时候去掉了，所以两样都对一遍
+    const spoken = [names, []].map(who => speakable(quote, { cues, guess, state: { line: false, list: 0 }, names: () => who }).text)
     // 太短的「好呀」到处都是，对上了也说明不了什么
-    if (quote.length >= 4 && all.includes(quote)) return true
+    if ([quote, ...spoken].map(squash).some(q => q.length >= 4 && all.includes(q))) return true
     dropped++
     return false
   })

@@ -323,6 +323,26 @@ test('屏蔽捣乱的人：她和舞台页都看不到，改名也认得，场�
   assert.match(await a.tool(SHUT, { user: '坏人', undo: true }), /没有屏蔽/)
 })
 
+test('屏蔽的人送的礼物也不递：攒着的拿掉，后来的不收；场记里一份一份照记，免费的不算', async t => {
+  const a = await onAir(t, { blocked: ['坏词'], pace: { quietMs: 300 } })
+  const { h, show } = a
+  let n = 0
+  const give = (uname, open_id, gift_name, paid = true) => show.relayed({ cmd: 'LIVE_OPEN_PLATFORM_SEND_GIFT', data: { msg_id: 'g' + ++n, uname, open_id, gift_name, gift_num: 1, price: 1000, paid } })
+  h.event('turn/start'); h.event('user/message', h.sent[0]); h.event('step/start')
+  for (let i = 0; i < 3; i++) { give('坏人', 'x1', '小花花'); give('好人', 'x2', '小花花') }
+  give('好人', 'x2', '免费的', false)
+  give('好人', 'x2', '坏词')
+  give('坏词', 'x4', '小花花')
+  assert.match(await a.tool(SHUT, { user: '坏人', reason: '一直骂人' }), /^屏蔽了/)
+  give('换了名字', 'x1', '小花花')
+  h.event('turn/end', { reason: { kind: 'completed' } })
+  await a.until(() => h.prompts.length === 1)
+  assert.match(h.prompts[0].content[0].text, /【直播间】\n- 礼物 "好人"："送了小花花 ×3"（一共 3 元）$/)
+  const gifts = show.archive.live.entries.filter(e => e.type === 'event')
+  assert.deepEqual(gifts.map(e => [e.user, e.text, e.yuan, e.shut]), [...[1, 2, 3].flatMap(() => [['坏人', '送了小花花 ×1', 1, undefined], ['好人', '送了小花花 ×1', 1, undefined]]), ['换了名字', '送了小花花 ×1', 1, true]])
+  assert.ok(gifts.every(e => !('num' in e || 'id' in e)))
+})
+
 test('登录了主播号：屏蔽时 B 站也禁言，解除一起解；假弹幕不禁，没禁成照实说', async t => {
   const web = await mockWeb(t)
   web.scan = 0

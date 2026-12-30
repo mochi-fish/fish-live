@@ -43,6 +43,7 @@ export const cutNote = (said, left) => said
   : UNHEARD
 export const UNHEARD = '【通话】你刚才想的那几句还没出声，主人就接着说了，一个字都没听到。'
 export const QUIETED = text => `【通话】刚才主人叫你停：「${text}」。`
+export const ASIDE = text => `【通话】你刚才说话的时候，主人插了一句很短的，你没停下来，听写也可能没听准：「${text}」。是跟你说的就接着它说；看着只是随口应了一声，或者像是你自己刚说的几个字，就只写「……」，不出声。`
 export const CLOCK = time => `【通话】现在是${time}。`
 export const LOST = lines => `【通话】语音出了错，你这几句主人没听到：${lines.map(s => JSON.stringify(s)).join('、')}。还值得说就再说一遍。`
 export const TOO_LONG = '【通话】你上次说得太长，后半截没念出来。'

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { decide, echoes, heardOf, PACE, sizeOf, waitFor } from '../call/talk.mjs'
+import { decide, echoes, heardOf, murmurs, PACE, sizeOf, waitFor } from '../call/talk.mjs'
 import { answerText, askText, cutNote, recordOf, SHORT, UNHEARD } from '../call/words.mjs'
 import { FRAME, Segmenter } from '../ui/call/segment.js'
 
@@ -10,7 +10,15 @@ test('她在说的时候：应声不打断，叫停马上停，正事够长才�
   for (const t of ['停', '等一下', '等等等等', '别说了', '你先别说了', '不要说了', '安静。', 'stop']) assert.equal(over(t), 'stop', t)
   for (const t of ['不对', '听我说', '那明天下雨吗', '嗯那明天呢，去不去', '不要这样', '哦对了，', 'wait I heard this one before', '다른 이야기 해 줘']) assert.equal(over(t), 'talk', t)
   for (const t of ['我', '你好']) assert.equal(over(t), 'short', t)
-  assert.equal(over('那明天下雨吗', 400), 'short') // 才说了 0.4 秒
+  assert.equal(over('那明天要下雨', 400), 'short') // 才说了 0.4 秒
+  // 问她、没听清、叫她：再短也不用等够
+  for (const t of ['什么？', '什么', '谁啊', '为啥', '你呢？', '明天去吗', '没听清', '慢点', '大声点', '好疼', '喂', '不想听', 'What?', 'No.']) assert.equal(over(t, 300), 'talk', t)
+  for (const t of ['真的假的？', '是吗？', '不会吧', '不是吧', '那后来呢？', '太厉害了', '原来是这样啊', '我也觉得', '你继续说', '可不是嘛', 'Oh really?', '你别停呀', '好的'.repeat(9)]) assert.equal(over(t, 1200), 'ack', t)
+  for (const t of ['可不可以', '那是真的吗']) assert.equal(over(t), 'talk', t)
+  // 先「哎」一声再说的，看后面的
+  for (const t of ['哎等等', '啊，别说了', '那个，停一下']) assert.equal(over(t, 400), 'stop', t)
+  for (const t of ['啊不是', '嗯，不对', '哎你听我说', '对不对', '几个']) assert.equal(over(t, 400), 'talk', t)
+  assert.equal(decide('嗯，等一下。'), 'talk') // 她问完了，这是在答她
   assert.equal(over('。'), 'none')
 })
 
@@ -39,7 +47,15 @@ test('她道过别了：主人也道一声别，不算还有话说', () => {
     const bye = text => decide(text, { ms: 900, over, leaving: true })
     for (const t of ['拜拜。', '嗯嗯，拜拜！', '晚安', '好的，明天见']) assert.equal(bye(t), 'ack', t)
     for (const t of ['等等，还有一件事没说', '哦对了，']) assert.equal(bye(t), 'talk', t)
+    // 附和的照样挂；叫她往下说的、追问的，是还想聊
+    for (const t of ['好的。', '懂了懂了。', '知道啦，拜拜。', '辛苦啦', '拜拜？']) assert.equal(bye(t), 'ack', t)
+    for (const t of ['你接着说。', '继续说。', '继续。', '还有呢？', '然后呢', '别停。', '你说。', '不会吧？', '真的假的？', '真的吗', '是吗', '我在听呢', '诶？', '好的？', 'Really?', 'go on']) assert.equal(bye(t), 'talk', t)
   }
+  // 先问了一声、最后还是道别的，照样挂；道完别又叫她往下说的不挂
+  for (const t of ['是吗，拜拜。', '真的吗，那好吧，拜拜。', '我的天，晚安。', '不会吧，好吧，先这样。']) assert.equal(decide(t, { ms: 900, over: true, leaving: true }), 'ack', t)
+  for (const t of ['拜拜，你接着说', '晚安，真的吗？']) assert.equal(decide(t, { ms: 900, over: true, leaving: true }), 'talk', t)
+  // 说得再短也一样
+  assert.equal(decide('继续', { ms: 300, over: true, leaving: true }), 'talk')
   assert.equal(decide('拜拜'), 'talk')
 })
 
@@ -53,6 +69,12 @@ test('停在「然后」「因为」上多等一会儿；字数；念到哪儿�
   assert.ok(echoes('今天天气真不错', ['今天天气真的不错呀。']))
   assert.ok(!echoes('明天会不会下雨', ['今天天气真的不错呀。']))
   assert.ok(!echoes('不错', ['今天天气真的不错呀。'])) // 太短的说明不了什么
+  // 太短的看是不是正念到这儿
+  const at = (text, from) => murmurs(text, '你猜它给自己起了一个什么名字呀', { from, to: from + 400, total: 3000 })
+  assert.ok(at('什么？', 2000))
+  assert.ok(!at('什么？', 300))
+  assert.ok(!at('谁？', 2000))
+  assert.ok(!at('。', 2000))
 })
 
 test('被打断的话怎么告诉她；交回去的记录', () => {

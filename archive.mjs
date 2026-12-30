@@ -1,6 +1,7 @@
-import { appendFileSync, existsSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs'
+import { appendFileSync, createReadStream, existsSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { setImmediate as breath } from 'node:timers/promises'
 import { clean, squash } from './text.mjs'
 
 // 每一场的场记：一行一条，放在 shows/ 里。控制台的场次列表、回看、搜索、复盘、观众都从这里来。
@@ -107,6 +108,48 @@ export function wav(pcm, rate) {
   return Buffer.concat([head, pcm])
 }
 
+/** 一段一段地读，每段都是整行。一场能有几十兆，一口气读完再拆，正在播的声音和弹幕会跟着卡住 */
+async function * linesIn(path) {
+  let rest = []
+  for await (const chunk of createReadStream(path, { highWaterMark: 1 << 18 })) {
+    const cut = chunk.lastIndexOf(10) + 1
+    if (!cut) { rest.push(chunk); continue }
+    yield Buffer.concat([...rest, chunk.subarray(0, cut)])
+    rest = [chunk.subarray(cut)]
+  }
+  yield Buffer.concat(rest) // 断电时最后一行可能只写了半截，读的那头跳过
+}
+/** 连着算了几毫秒就让一让 */
+function pacer() {
+  let since = performance.now()
+  return async () => {
+    if (performance.now() - since < 5) return
+    await breath()
+    since = performance.now()
+  }
+}
+
+// 翻旧事按字面比，两个字一组。一个英文词、一个数算一组：拆开的话，提到同一个长英文名的段落会全排到前面
+const wordsIn = text => text.normalize('NFKC').toLowerCase().match(/[a-z0-9]+/g) ?? []
+const runsIn = text => squash(text).split(/[a-z0-9]+/).filter(Boolean)
+/** 一句问话 → 要找的几组字。词的两头带空格，免得 art 找到 start 上去 */
+const groupsOf = text => [...new Set([
+  ...wordsIn(text).map(w => ` ${w} `),
+  ...runsIn(text).flatMap(run => { const s = [...run]; return s.slice(1).map((c, i) => s[i] + c) }),
+])]
+/** 一句话收拾成好找的样子：词和字之间隔空格，两头也有 */
+const flatten = text => ` ${[...wordsIn(text), ...runsIn(text)].join(' ')} `
+/** 哪几句里有这组字，从前往后 */
+function linesWith({ flat, ends }, group) {
+  const found = []
+  for (let line = 0, at = flat.indexOf(group); at >= 0; at = flat.indexOf(group, ends[line++])) {
+    let last = ends.length - 1
+    while (line < last) { const mid = line + last >> 1; if (ends[mid] > at) last = mid; else line = mid + 1 }
+    found.push(line)
+  }
+  return found
+}
+
 /** 搜一条时看哪些字 */
 const wordsOf = e => [e.user, e.text, e.name, e.args, e.title, e.note, e.think, e.answer].filter(Boolean).join(' ')
 
@@ -116,22 +159,49 @@ export function createArchive(directory, { keepSounds = 5 } = {}) {
   let live // 正在播的：{ id, entries, tally, title }
   const writing = new Set() // 还在写的录音
   let loaded // 最近看的那一场，翻页时不用反复读盘
+  let told = new Map() // id → 那一场她念过的话，翻旧事用。文件没变就不再读
   const file = id => join(dir, id + '.jsonl')
   const known = id => typeof id === 'string' && /^[\w-]+$/.test(id) && (id === live?.id || existsSync(file(id)))
   const need = id => { if (!known(id)) throw new Error('没有这一场。') }
   const ids = () => existsSync(dir) ? readdirSync(dir).filter(f => f.endsWith('.jsonl')).map(f => f.slice(0, -6)).sort().reverse() : []
 
+  /** 文件变没变看这个。补记过、换成别的、从备份里拷回来（大小和修改时间都能一样）的，都对不上 */
+  const signOf = id => { const { ino, size, mtimeMs, ctimeMs } = statSync(file(id)); return [ino, size, mtimeMs, ctimeMs].join() }
+  const parse = line => { try { const e = JSON.parse(line); if (e?.at && e.type) return e } catch { /* 写坏了的跳过 */ } }
+
   async function entriesOf(id) {
     if (id === live?.id) return live.entries
-    const { size } = statSync(file(id))
-    if (loaded?.id === id && loaded.size === size) return loaded.entries
+    const sign = signOf(id)
+    if (loaded?.id === id && loaded.sign === sign) return loaded.entries
     const entries = []
-    for (const line of (await readFile(file(id), 'utf8')).split('\n')) {
-      // 断电时最后一行可能只写了半截
-      try { const e = JSON.parse(line); if (e?.at && e.type) entries.push(e) } catch { /* 跳过 */ }
-    }
-    loaded = { id, size, entries }
+    for await (const part of linesIn(file(id))) for (const line of part.toString().split('\n')) { const e = parse(line); if (e) entries.push(e) }
+    loaded = { id, sign, entries }
     return entries
+  }
+  /**
+   * 一场里她念过的话。所有的句子收拾好了连成一长条 flat，ends 是每一句到哪儿为止：找字用现成的 indexOf，
+   * 比一句一句拆开比快得多，也省内存。主人代说的不算
+   */
+  async function toldIn(id, told) {
+    const sign = signOf(id)
+    if (told.get(id)?.sign === sign) return told.get(id)
+    const mine = { sign, flat: '', ends: [], texts: [], days: [] }
+    for await (const part of linesIn(file(id))) {
+      // 场记里大半是别的，光看有没有这几个字节就能跳过，不用拆开
+      for (let at = part.indexOf('"say"'); at >= 0;) {
+        const end = part.indexOf(10, at)
+        const e = parse(part.toString('utf8', part.lastIndexOf(10, at) + 1, end < 0 ? part.length : end))
+        if (e?.type === 'say' && e.by !== 'owner' && typeof e.text === 'string') {
+          mine.flat += flatten(e.text)
+          mine.ends.push(mine.flat.length)
+          mine.texts.push(e.text)
+          mine.days.push(e.at.slice(0, 10))
+        }
+        at = end < 0 ? -1 : part.indexOf('"say"', end)
+      }
+    }
+    told.set(id, mine)
+    return mine
   }
   const save = (id, m) => writeFile(join(dir, id + '.json'), JSON.stringify(m), { mode: 0o600 })
   async function metaOf(id) {
@@ -141,7 +211,8 @@ export function createArchive(directory, { keepSounds = 5 } = {}) {
     if (!m) { try { m = JSON.parse(await readFile(join(dir, id + '.json'), 'utf8')) } catch { m = {} } }
     if (m.v !== VERSION || m.size !== size) {
       const tally = createTally()
-      for (const e of await entriesOf(id)) tally.add(e)
+      const pace = pacer()
+      for (const [i, e] of (await entriesOf(id)).entries()) { tally.add(e); if (i % 500 === 0) await pace() }
       m = { title: m.title, v: VERSION, size, stats: tally.stats }
       await save(id, m)
     }
@@ -158,9 +229,6 @@ export function createArchive(directory, { keepSounds = 5 } = {}) {
     }
     return out
   }
-  /** 真直播里她念过的话，一场一组，新的在前。彩排的、正在播的、主人代说的不算 */
-  const saidShows = async () => (await each(async (id, m) => brief(m.stats).rehearsal || id === live?.id ? [] : (await entriesOf(id)).filter(e => e.type === 'say' && e.by !== 'owner'))).filter(s => s.length)
-
   return {
     get live() { return live && { id: live.id, title: titleOf(live.id, { title: live.title, stats: live.tally.stats }), stats: live.tally.stats, total: live.entries.length, entries: live.entries } },
     begin(title) {
@@ -191,6 +259,7 @@ export function createArchive(directory, { keepSounds = 5 } = {}) {
       if (!live) return
       const { id, title, tally } = live
       live = undefined
+      told = new Map() // 只有台上才翻旧事，下了播不占着内存。换一个新的，正翻到一半的那次不会又填回来
       await Promise.allSettled(writing)
       if (!existsSync(file(id))) return
       const m = { title, v: VERSION, size: statSync(file(id)).size, stats: tally.stats }
@@ -228,28 +297,42 @@ export function createArchive(directory, { keepSounds = 5 } = {}) {
      * 返回写好的几行，没有就是空的
      */
     async recall(question, places = 6) {
-      // 两个字一组地比。一个英文词、一个数算一组：拆开的话，提到同一个长英文名的段落会全排到前面
-      const pairs = text => new Set([
-        ...text.normalize('NFKC').toLowerCase().match(/[a-z0-9]+/g) ?? [],
-        ...squash(text).split(/[a-z0-9]+/).flatMap(run => { const s = [...run]; return s.slice(1).map((c, i) => s[i] + c) }),
-      ])
-      const want = pairs(question)
-      const shows = await saidShows()
-      const seen = new Map() // 一组字 → 在多少句里出现过
-      const all = shows.flatMap((lines, show) => lines.map((e, i) => {
-        const hit = [...pairs(e.text)].filter(p => want.has(p))
-        for (const p of hit) seen.set(p, (seen.get(p) ?? 0) + 1)
-        return { show, i, hit }
-      }))
-      const best = all.filter(x => x.hit.length).map(x => ({ ...x, score: x.hit.reduce((n, p) => n + Math.log(all.length / seen.get(p) + 1), 0) })).sort((a, b) => b.score - a.score)
-      const picked = []
-      for (const x of best) {
-        if (picked.length === places) break
-        if (!picked.some(p => p.show === x.show && Math.abs(p.i - x.i) <= 4)) picked.push(x)
+      const want = groupsOf(question)
+      const pace = pacer()
+      const shows = []
+      const all = ids()
+      const index = told
+      const kept = new Set(all)
+      for (const id of index.keys()) if (!kept.has(id)) index.delete(id)
+      for (const id of want.length ? all : []) {
+        // 有一场坏了不耽误看别的
+        try { if (id !== live?.id && !brief((await metaOf(id)).stats).rehearsal) shows.push(await toldIn(id, index)) } catch { /* 跳过 */ }
+        await pace()
       }
-      return picked.map(({ show, i }) => {
-        const part = shows[show].slice(Math.max(0, i - 2), i + 3)
-        return `- ${part[0].at.slice(0, 10)}：${part.map(e => e.text).join('')}`
+      const total = shows.reduce((n, s) => n + s.texts.length, 0)
+      const seen = want.map(() => 0) // 这组字在多少句里出现过
+      const found = []
+      for (const show of shows) {
+        const lines = []
+        for (const [g, group] of want.entries()) { lines.push(linesWith(show, group)); seen[g] += lines[g].length; await pace() }
+        found.push(lines)
+      }
+      const picked = []
+      for (const [s, show] of shows.entries()) {
+        const score = new Map()
+        found[s].forEach((lines, g) => { for (const i of lines) score.set(i, (score.get(i) ?? 0) + Math.log(total / seen[g] + 1)) })
+        // 挨着的只挑一处。一场里最多也就用得上 places 处，各场挑好再合起来排
+        const mine = []
+        for (const [i, points] of [...score].sort((a, b) => b[1] - a[1] || a[0] - b[0])) {
+          if (mine.length === places) break
+          if (!mine.some(p => Math.abs(p.i - i) <= 4)) mine.push({ show, i, points })
+        }
+        picked.push(...mine)
+        await pace()
+      }
+      return picked.sort((a, b) => b.points - a.points).slice(0, places).map(({ show, i }) => {
+        const from = Math.max(0, i - 2)
+        return `- ${show.days[from]}：${show.texts.slice(from, i + 3).join('')}`
       }).join('\n')
     },
     list: () => each((id, m) => ({ id, title: titleOf(id, m), live: id === live?.id, ...brief(m.stats) })),
