@@ -10,9 +10,10 @@ export const STAGE = {
   ...HTML,
   'content-security-policy': "default-src 'none'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline'; connect-src 'self' blob: data:; img-src 'self' blob: data:; worker-src blob:; base-uri 'none'; form-action 'none'",
 }
+/** 控制台：只有同一个地址上的网页能把它套进去，也就是 DSH 侧栏里的「大肥鱼」 */
 export const PRIVATE = {
   ...HTML,
-  'content-security-policy': "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; media-src 'self'; img-src 'self' data:; frame-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+  'content-security-policy': "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; media-src 'self'; img-src 'self' data:; frame-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'",
 }
 /** 通话页：和舞台页一样要画 Live2D，但脚本都在自己的文件里，也不许别的网页把它套进去 */
 export const PHONE = {

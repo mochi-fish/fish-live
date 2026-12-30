@@ -113,7 +113,7 @@ The desktop app's profile is `desktop`: install from the plugin page in DSH, or 
 
 **2. Rehearse first.** It works with no configuration: the voice is a series of beeps that needs no GPU, and you send the chat yourself. See step 3 first in two cases. A browser cannot log in to the DSH desktop app, so set `port` there. DSH 0.2 cannot seal a separate session, so set `session` there, and she then streams from her everyday session.
 
-In a browser that is logged in to DSH, open `/fish-live/panel/`, or click 「打开控制台」 (open console) under 「设置 → 直播」 in DSH:
+Click 「大肥鱼」 in the DSH sidebar and choose 「直播」 (live) on the left. To get it in its own window, use the button at the top right, or open `/fish-live/panel/` in a browser that is logged in to DSH:
 
 1. Put the stage page (「舞台页」) address into a Browser source in OBS, at 1920×1080. The address contains a key, so don't share it.
 2. Click 「开播」 (start), write the handoff note under 「这场要讲什么」 (what this stream is about), tick 「我看过了，都可以公开讲」 ("I have read it and all of it may be public"), and click 「开播」 again.
@@ -169,7 +169,7 @@ You download both mods yourself. None of their code is included here.
 
 When she is not streaming, you can have a one-to-one voice call with her in the browser. You talk, she answers in her own voice, and you can interrupt at any time: she stops at once and listens. The words come from whatever model is currently DSH's default, and the voice is the one used on stream. Your speech is transcribed on your own machine, never sent elsewhere, and no recording is kept.
 
-Set `session`, `port` and `call: {}`, [install the transcriber](docs/call.md#装听写) once, and a 「打电话」 (call) button appears under 「设置 → 直播」 in DSH. Please wear headphones. A separate session takes the call and hands the notes back to her everyday session afterwards. Calls are stored apart from streams and never reach the stage page. See **[Calling her (ZH)](docs/call.md)**.
+Set `session`, `port` and `call: {}`, [install the transcriber](docs/call.md#装听写) once, and a 「打电话」 (call) button appears at the top right of 「大肥鱼 → 直播」 in the DSH sidebar. Please wear headphones. A separate session takes the call and hands the notes back to her everyday session afterwards. Calls are stored apart from streams and never reach the stage page. See **[Calling her (ZH)](docs/call.md)**.
 
 ## 📚 Documentation (in Chinese)
 

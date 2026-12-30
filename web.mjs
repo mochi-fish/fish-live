@@ -74,7 +74,7 @@ export function panelHandler(show, services, port, call) {
     'service-start': body => { services.start(body.id); return state() },
     'service-stop': async body => { await services.stop(body.id); return state() },
     'service-all': () => { services.startAll(); return state() },
-    // 桌面版的窗口打不开这个网页，交给系统的浏览器。钥匙不经过设置页
+    // 桌面版的窗口打不开这个网页，交给系统的浏览器。钥匙不经过那一页
     browse: () => visit(`fish-live/control/${show.controlKey}/`),
     phone: () => {
       if (!call?.key) throw new Error(call?.error ?? '没有配通话。')

@@ -93,12 +93,17 @@ export function livePage(app, params) {
 
   // ---- 场次列表 ----
   const search = h('input', { type: 'search', placeholder: '搜场次标题', 'aria-label': '搜场次标题', oninput: drawShows })
+  search.onkeydown = e => { if (e.key === 'Escape') unfold(false) }
   const kinds = h('div.seg.small', {}, [['all', '全部'], ['real', '正式'], ['rehearsal', '彩排']].map(([k, text]) => h('button', { type: 'button', 'aria-pressed': String(k === filter), onclick(e) {
     filter = k
     for (const b of e.currentTarget.parentNode.children) b.setAttribute('aria-pressed', String(b === e.currentTarget))
     drawShows()
   } }, text)))
   const showList = h('div.shows')
+  // 宽的时候场次就列在左边。窄的时候收成一个按钮，点开再挑
+  const shelf = h('div.shelf', {}, search, kinds, showList)
+  const pick = h('button.pick', { type: 'button', 'aria-expanded': 'false', onclick: () => unfold(!shelf.classList.contains('open')) }, '换一场看', icon('down'))
+  function unfold(on) { shelf.classList.toggle('open', on); pick.setAttribute('aria-expanded', String(on)); if (on) search.focus() }
   const startButton = h('button.primary', { type: 'button', onclick: () => dialog.open() }, '开播')
   const wrapButton = h('button', { type: 'button', title: '让她道个别，说完自己收播', onclick: () => app.act('wrap', { on: !state.wrapping }) }, '准备下播')
   const shutList = h('div.actions', { hidden: true })
@@ -127,7 +132,7 @@ export function livePage(app, params) {
   function drawShows() {
     const q = search.value.trim().toLowerCase()
     const list = shows.filter(s => (filter === 'all' || (filter === 'rehearsal') === s.rehearsal) && (!q || s.title.toLowerCase().includes(q)))
-    showList.replaceChildren(...list.map(s => h('button.show', { type: 'button', 'aria-current': s.id === id ? 'true' : undefined, onclick: () => choose(s.live ? undefined : s.id) },
+    showList.replaceChildren(...list.map(s => h('button.show', { type: 'button', 'aria-current': s.id === id ? 'true' : undefined, onclick: () => { unfold(false); choose(s.live ? undefined : s.id) } },
       h('strong', {}, s.title), h('span.tags', {}, s.live && h('span.chip.bad', {}, '在播'), s.rehearsal && h('span.chip', {}, '彩排'), s.recap && h('span.chip' + (s.recap === 'back' ? '.good' : ''), {}, s.recap === 'back' ? '场记已交回' : '场记还没交回')),
       h('small', {}, `${day(s.start)} ${hm(s.start)} – ${s.live ? '现在' : hm(s.end)}`),
       h('small', {}, `${s.live ? '' : '用时 ' + span(Date.parse(s.end) - Date.parse(s.start)) + ' · '}她说了 ${num(s.said)} 句`))),
@@ -526,7 +531,7 @@ export function livePage(app, params) {
 
   const dialog = startDialog(app, () => { chosen = undefined; showsAt = 0 })
   const el = h('div.console', {},
-    h('aside', {}, h('div.actions', {}, startButton, wrapButton, stopButton), shutList, search, kinds, showList),
+    h('aside', {}, h('div.actions', {}, startButton, wrapButton, stopButton), shutList, pick, shelf),
     h('div.main', {}, pills, banner,
       h('div.panel', {}, h('div.bar1', {}, heading, rename, h('span.grow'), joinBox, viewSeg, review, back),
         h('div.bar2', {}, icon('search'), query, h('label.check', {}, onward, '重听时连着放'), hits), body, jump), dock),
@@ -538,7 +543,7 @@ export function livePage(app, params) {
     if (e.key === 'f' && !back.hidden) toLive()
   }
   addEventListener('keydown', keys)
-  const outside = e => { if (!e.target.closest('.bar2')) hits.hidden = true; if (!e.target.closest('.timeline')) flow.open = false }
+  const outside = e => { if (!e.target.closest('.bar2')) hits.hidden = true; if (!e.target.closest('.timeline')) flow.open = false; if (!e.target.closest('.shelf, .pick')) unfold(false) }
   addEventListener('click', outside)
 
   return {
