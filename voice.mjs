@@ -152,11 +152,15 @@ export function createVoice({ tts, emit, lost = () => {}, keep = () => {}, gapMs
   function start(line) {
     working = line
     line.job = (async () => {
-      const giveUp = Date.now() + retryMs
+      const from = Date.now()
+      let giveUp = from + retryMs
       const { signal } = line.abort
       // 第一次才防着连接断了：一声不响的也可能是真忙，再送一遍以后就耐心等
       const usual = quick.length && Math.max(...quick) * Math.max([...line.text].length, 12) * 3
-      let err = await attempt(line, usual ? Math.max(hangMs, usual) : synthMs)
+      const patience = usual ? Math.min(Math.max(hangMs, usual), synthMs) : synthMs
+      let err = await attempt(line, patience)
+      // 是这边先不等了的，它可能只是僵住了，一会儿自己会醒：本来肯等它 synthMs，换成一遍遍去敲门，也等这么久
+      if (err?.name === 'TimeoutError' && patience < synthMs) giveUp = Math.max(giveUp, from + synthMs)
       while (err && !signal.aborted) {
         stats.error = err.name === 'TypeError' ? '连不上语音服务。' : err.name === 'TimeoutError' ? '语音服务太久没答完。' : err.message
         if (err.hopeless) down = undefined // 它答话了，只是这句不行

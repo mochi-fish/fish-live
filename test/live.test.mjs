@@ -453,6 +453,21 @@ test('语音的连接断了，一直没有回音：不干等，重新送一遍�
   assert.deepEqual(['慢一', '慢二', '慢三'].map(f.times), [1, 1, 1])
 })
 
+test('语音服务僵住很久才醒：重试的时间过了也不丢那句，本来就肯等它这么久', async t => {
+  let frozen = false
+  const f = await flaky(t, text => frozen ? text ? 'hang' : 'drop' : undefined)
+  const v = f.voice({ hangMs: 50, retryMs: 200, synthMs: 20_000 })
+  v.add('好')
+  await until(() => f.lines.length === 1, '先念一句')
+  frozen = true
+  v.add('僵住的')
+  v.add('后面的')
+  await delay(900)
+  frozen = false
+  await until(() => f.lines.length + f.lost.length === 3, '接着念')
+  assert.deepEqual([f.lines, f.lost], [['好', '僵住的', '后面的'], []])
+})
+
 test('语音服务根本没人答话时，先空着手敲门，有人应了才把整句送过去', async t => {
   const f = await flaky(t, (text, n) => n === 1 ? 'drop' : undefined)
   f.voice().add('喂')
