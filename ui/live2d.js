@@ -1,13 +1,16 @@
 // 舞台页上的 Live2D 模型。只在配了模型时加载；三个组件由 live2d-setup.mjs 下好。
 /* global PIXI */
 
-/** 返回 { cue, think }，立刻能用；模型画出来时 body 有 modeled，没有就显示画的鱼 */
-function startModel(base, info, mouthOpen) {
+/**
+ * 返回 { cue, think }，立刻能用；模型画出来时 body 有 modeled，没有就显示画的鱼。
+ * tell(为什么)：没画出来时说一声，画出来了就不带原因。
+ */
+function startModel(base, info, mouthOpen, tell = () => {}) {
   let now // 正画着的那个
   let mood
   let thinking = false
   const at = { x: 0, y: 0, size: 1, room: 1 } // 主人在控制台上挪的；room 是她占画面右下角多大一块
-  keep().catch(err => console.error('Live2D 没加载：' + err.message))
+  keep().catch(err => { console.error('Live2D 没加载：' + err.message); tell(err.message) })
   return {
     cue(name) {
       const { move, motion } = info.cues[name] ?? {}
@@ -32,6 +35,7 @@ function startModel(base, info, mouthOpen) {
         if (mood) model.cue(mood)
         model.think(thinking)
         document.body.classList.add('modeled')
+        tell()
       }
       await model.lost
       now = undefined
@@ -39,6 +43,7 @@ function startModel(base, info, mouthOpen) {
       model.destroy()
       if (performance.now() - from > 60_000) wait = 500
       console.warn(`模型的画面丢了，${wait} 毫秒后重画（第 ${tries} 次）`)
+      if (wait >= 4000) tell('画面一直丢，正在重画。可能是显卡忙不过来，或者浏览器的硬件加速关了。')
       await new Promise(r => setTimeout(r, wait))
       wait = Math.min(wait * 2, 30_000)
     }
@@ -65,7 +70,8 @@ async function stand(base, info, mouthOpen, at) {
   const lost = new Promise(resolve => app.canvas.addEventListener('webglcontextlost', () => { isLost = true; resolve() }))
   let model
   try {
-    model = await PIXI.live2d.Live2DModel.from(base + info.model, { autoFocus: false, autoHitTest: false, eyeBlink: false })
+    // 网址要写全：桌面版的 DSH 窗口里是 dsh-app://app/…，不写全的话 PixiJS 会把贴图的网址拼错
+    model = await PIXI.live2d.Live2DModel.from(new URL(base + info.model, location.href).href, { autoFocus: false, autoHitTest: false, eyeBlink: false })
   } catch (err) {
     // 加载到一半画面丢了也会报错，那就重来；别的错重来也没用
     if (!isLost) { app.destroy({ removeView: true }); throw err }

@@ -39,7 +39,7 @@ THIRD-PARTY-NOTICES — fish-live
 - Live2D Cubism Core（Live2D 专有许可）、pixi.js（MIT）、untitled-pixi-live2d-engine（MIT）
   https://www.live2d.com 、https://github.com/pixijs/pixijs 、
   https://github.com/Untitled-Story/untitled-pixi-live2d-engine
-  舞台页用它们显示 Live2D 模型。使用者自己跑 live2d-setup.mjs 从各自的官方来源下载。
+  舞台页用它们显示 Live2D 模型。使用者在控制台上接受许可，或者自己跑 live2d-setup.mjs，从各自的官方来源下载。
 
 - 弹幕姬（Bililive_dm）
   https://www.danmuji.org/

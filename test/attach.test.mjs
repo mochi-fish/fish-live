@@ -154,6 +154,27 @@ test('接进已有的会话：边写边念、只认工具、弹幕那轮挡别�
   assert.equal(h.cancels, 1)
 })
 
+test('换了形象：能用的表情变了，live_say 重挂一遍，次序不变；没变就不动', async () => {
+  const h = host()
+  const on = []
+  const { ctx } = await h.ctx.get('sessionController').resolveAgent().then(r => r.agent)
+  ctx.tools.register = t => { on.push(t); return () => { on.splice(on.indexOf(t), 1) } }
+  const a = attach(h.ctx, { sessionId: 's', cues: ['开心'], on: {} })
+  const [names, before] = [on.map(t => t.name), on[0]]
+  assert.match(before.description, /开心/)
+  a.dress(['开心'])
+  assert.equal(on[0], before)
+  a.dress(['摇尾巴'])
+  assert.deepEqual(on.map(t => t.name), names)
+  assert.match(on[0].description, /摇尾巴/)
+  assert.doesNotMatch(on[0].description, /开心/)
+  // 换成画的鱼，一个表情都没有
+  a.dress([])
+  assert.doesNotMatch(on[0].description, /摇尾巴/)
+  a.close()
+  assert.deepEqual(on, [])
+})
+
 test('自己开的端口：三个页面都靠钥匙', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'fish-live-'))
   const show = createShow(host().ctx, { session: 's' }, dir)

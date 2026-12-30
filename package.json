@@ -43,6 +43,7 @@
     "rimworld.mjs",
     "live2d.mjs",
     "live2d-setup.mjs",
+    "looks.mjs",
     "voice.mjs",
     "obs.mjs",
     "silence.mjs",

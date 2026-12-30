@@ -1,5 +1,6 @@
 import { layoutBoard } from './board.js'
 import { h, toast, clock } from './lib.js'
+import { looksBox } from './looks.js'
 
 const page = (title, note, ...kids) => h('div.sheet', {}, h('header', {}, h('h1', {}, title), h('p', {}, note)), ...kids)
 const box = (title, ...kids) => h('section.box', {}, h('h2', {}, title), ...kids)
@@ -15,20 +16,28 @@ function secret(label) {
   }
 }
 
+/** OBS、弹幕姬在别的程序里开的网址。DSH 桌面版窗口自己的地址是 dsh-app://，外面打不开，要用自己开的那个端口 */
+const outside = s => /^https?:$/.test(location.protocol) ? location.origin : s.port ? `http://127.0.0.1:${s.port}` : undefined
+const linkOf = (s, path) => outside(s) ? outside(s) + path : '要先在配置里写 port，重启 DSH，这里才有网址。'
+
 export function stagePage(app) {
   const url = secret('舞台页网址')
   const cues = h('div.row')
   const cueBox = box('表情和动作', h('p.hint', {}, '她会自己用，也可以在这里点着试。'), cues)
   const board = layoutBoard(app)
+  const looks = looksBox(app)
   const el = page('舞台和形象', '观众在画面上看到的。下面就是舞台页，直接在上面拖。',
-    board.el, cueBox,
+    board.el, looks.el, cueBox,
     box('舞台页的网址', h('p.hint', {}, '在 OBS 里加「浏览器」来源，1920×1080，填这个网址。别贴给别人。'), url.el))
-  return { el, close: board.close, update(s) {
+  // 「形象」在画面下面，一屏放不下，不往下翻看不到
+  el.querySelector('header').append(h('button.to-looks', { type: 'button', onclick: () => looks.el.scrollIntoView({ behavior: 'smooth', block: 'center' }) }, '导入、换形象'))
+  return { el, close() { board.close(); looks.close() }, update(s) {
     board.update(s)
-    url.set(`${location.origin}/fish-live/stage/${s.key}/`)
+    looks.update(s)
+    url.set(linkOf(s, `/fish-live/stage/${s.key}/`))
     const names = s.model.cues.length ? [...s.model.cues, '平常'] : []
     cueBox.hidden = !names.length
-    if (cues.childElementCount !== names.length) cues.replaceChildren(...names.map(name => h('button', { type: 'button', onclick: () => app.act('cue', { name }) }, name)))
+    if (cues.textContent !== names.join('')) cues.replaceChildren(...names.map(name => h('button', { type: 'button', onclick: () => app.act('cue', { name }) }, name)))
   } }
 }
 
@@ -66,7 +75,7 @@ export function danmakuPage(app) {
     unscan.hidden = !q.scan
     logout.disabled = !q.name
     const later = s.phase === 'live' ? '' : '开播以后才会递给她。'
-    url.set(`${location.origin}/fish-live/relay/${s.relayKey}`)
+    url.set(linkOf(s, `/fish-live/relay/${s.relayKey}`))
     relay.textContent = !r.at ? '弹幕姬还没连过来。' : `弹幕姬${r.room ? '已连上直播间 ' + r.room : '连着这里，还没连直播间'}，收到 ${r.received} 条，最近一次 ${clock(r.at)}。${later}`
     const ready = Object.values(b.saved).every(Boolean)
     bili.textContent = { off: ready ? '没连。' : '还没填好身份码和钥匙。', connecting: '正在连…', waiting: '等一下再连…', on: `已连上直播间 ${b.room ?? ''}，收到 ${b.received} 条。${later}` }[b.status]

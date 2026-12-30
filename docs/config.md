@@ -18,6 +18,6 @@
 
 ## 文件
 
-都在 `$DSH_HOME/fish-live/` 下面，只有本人能读：`stage-key`、`relay-key` 和 `control-key` 是舞台页、弹幕转发、控制台的钥匙（删掉再重启就换新的），`bili.json` 是直接连 B 站用的身份码和钥匙（明文），`bili-login.json` 是主播号的登录信息（明文，能动整个账号），`handoff.txt` 是上次的交接单，`sheet.txt` 是写好还没用的开播单，`carry.json` 是还没交回去的场记，`rounds.json` 是哪几条会话最近一轮是观众、游戏引起的（DSH 重开以后点「重试」，或者它自己接着跑，照样限工具），`layout.json` 是舞台页的位置，`rundown.json` 是流程单，`price.json` 是单价，`shows/` 是每场的场记和录音，里面有弹幕原文、她的思考和工具结果。`live2d/` 和 `ears/` 是下载来的组件，`services/` 是代开的程序的日志。
+都在 `$DSH_HOME/fish-live/` 下面，只有本人能读：`stage-key`、`relay-key` 和 `control-key` 是舞台页、弹幕转发、控制台的钥匙（删掉再重启就换新的），`bili.json` 是直接连 B 站用的身份码和钥匙（明文），`bili-login.json` 是主播号的登录信息（明文，能动整个账号），`handoff.txt` 是上次的交接单，`sheet.txt` 是写好还没用的开播单，`carry.json` 是还没交回去的场记，`rounds.json` 是哪几条会话最近一轮是观众、游戏引起的（DSH 重开以后点「重试」，或者它自己接着跑，照样限工具），`layout.json` 是舞台页的位置，`rundown.json` 是流程单，`price.json` 是单价，`shows/` 是每场的场记和录音，里面有弹幕原文、她的思考和工具结果。`live2d/` 和 `ears/` 是下载来的组件（`live2d/models/` 是导入的模型，`live2d/look.json` 是现在用哪个形象），`services/` 是代开的程序的日志。
 
 打电话的在 `$DSH_HOME/fish-call/`，见[留下了什么](call.md#留下了什么)。

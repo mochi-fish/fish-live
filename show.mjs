@@ -8,7 +8,8 @@ import { answerText, askText, carryText, checkRecap, createCarry, guestsOf, line
 import { keyOf } from './http.mjs'
 import { createRimworld } from './rimworld.mjs'
 import { createDirector, normalize, OPEN_TEXT, PACE } from './director.mjs'
-import { LIBS, loadModel } from './live2d.mjs'
+import { LIBS } from './live2d.mjs'
+import { createLooks } from './looks.mjs'
 import { stopStream } from './obs.mjs'
 import { createRundown, NEXT } from './rundown.mjs'
 import { openSession } from './session.mjs'
@@ -120,12 +121,19 @@ export function createShow(ctx, config, directory, { open = openSession, openGam
   let layout = layoutOf()
   try { layout = layoutOf(JSON.parse(readFileSync(layoutFile, 'utf8'))) } catch { /* 没调过，或者文件坏了：用原来的位置 */ }
 
-  const libDir = join(directory, 'live2d')
-  let model, modelError
-  if (c.live2d) {
-    // 模型出问题不耽误直播，舞台页照旧用画的鱼
-    try { model = loadModel(c.live2d, libDir) } catch (err) { modelError = 'Live2D 模型没加载：' + err.message }
-  }
+  // 开播、接电话时，能用的表情已经告诉她了，中途换会对不上
+  const looks = createLooks(directory, c.live2d, {
+    free() {
+      if (phase !== 'off') throw new Error('正在播，下播了再换形象。')
+      if (engaged()) throw new Error('正在打电话，挂了再换形象。')
+    },
+    changed() {
+      undrawn = {}
+      for (const s of stages) greet(s) // 舞台页看见换了一个，会自己重开
+    },
+  })
+  const cuesNow = () => looks.model?.cues ?? []
+  let undrawn = {} // 舞台页说模型画不出来：{ live: OBS 里的, preview: 控制台里的 }，写着为什么
 
   const blocked = blocker(c.blocked)
   const stages = new Set() // 舞台页的连接：{ send, preview }
@@ -181,6 +189,11 @@ export function createShow(ctx, config, directory, { open = openSession, openGam
     try { line = archive.add(entry) } catch { error = '场记写不进盘。' }
     if (line && !BACKSTAGE.has(line.type)) recent = [...recent, line].slice(-40)
   }
+  const greet = s => s.send('hello', { phase, layout, model: looks.model?.info })
+  /** 模型哪里不对：没加载，或者加载了、舞台页却没画出来 */
+  const troubles = () => [
+    looks.error, undrawn.live && 'OBS 里的舞台页没画出模型，先用画的鱼：' + undrawn.live, undrawn.preview && '控制台里的画面没画出模型，先用画的鱼：' + undrawn.preview,
+  ].filter(Boolean).join('　') || undefined
   const broadcast = (type, data) => { for (const s of stages) s.send(type, data) }
 
   function skip(lines) {
@@ -194,7 +207,7 @@ export function createShow(ctx, config, directory, { open = openSession, openGam
   }
 
   /** 方括号里哪些是标记、不念 */
-  const marked = () => ({ cues: [NEXT, '平常', ...model?.cues ?? []], guess: model?.cues.length > 0 })
+  const marked = () => ({ cues: [NEXT, '平常', ...cuesNow()], guess: cuesNow().length > 0 })
 
   /** 她这一次开口：切句、挡敏感词、排队。[游戏：…] 总不念；另开的会话没有工具，靠它派活 */
   function speaker(priority, reply, { max = c.maxReply ?? (desk ? 600 : 150), asis } = {}) {
@@ -206,7 +219,7 @@ export function createShow(ctx, config, directory, { open = openSession, openGam
       if (blocked(sentence)) return record({ type: 'blocked' })
       if (reply === stale) return skip([sentence])
       if (priority > 0) skip(voice.cut(1)) // 回观众的话不等游戏闲话念完
-      voice.add(sentence, priority, marks.filter(m => m === '平常' || model?.cues.includes(m)), reply)
+      voice.add(sentence, priority, marks.filter(m => m === '平常' || cuesNow().includes(m)), reply)
     }, text => { if (!attached && phase === 'live' && game.order(text)) record({ type: 'order', text }) })
   }
 
@@ -362,7 +375,7 @@ export function createShow(ctx, config, directory, { open = openSession, openGam
 
   // 配了 session 就在那条会话里播，她在那里一直有 live_say，工具清单不会开播一次变一次
   // idle：没在播。session 有值就是台上有人，这时不跟着换会话
-  const desk = c.session ? attach(ctx, { sessionId: c.session, cues: model?.cues ?? [], on, recall: [c.recall].flat(), idle: () => session === undefined, file: join(directory, 'rounds.json') }) : undefined
+  const desk = c.session ? attach(ctx, { sessionId: c.session, cues: cuesNow(), on, recall: [c.recall].flat(), idle: () => session === undefined, file: join(directory, 'rounds.json') }) : undefined
   /** 平时那条会话还接得上吗。接不上的原因留着，控制台上一直看得到 */
   const found = () => desk.check().then(() => { lost = undefined }, err => { lost = err.message; throw err })
   // 0.2 的 DSH 不能给一条会话单独换工具总表，封不住，就不让另开
@@ -546,9 +559,10 @@ export function createShow(ctx, config, directory, { open = openSession, openGam
       const work = join(directory, 'workspace')
       mkdirSync(work, { recursive: true })
       if (desk) await found()
+      if (attached) desk.dress(cuesNow())
       const opened = attached ? { id: desk.id, say: desk.say, cancel: desk.cancel, close: desk.cancel } : await open(ctx, {
         dir: work, title: '直播 ' + new Date().toLocaleDateString('sv'),
-        system: systemOf(c.persona, handoff, model?.cues, desk && sheet), on, ...desk && { tools: stageTools() },
+        system: systemOf(c.persona, handoff, cuesNow(), desk && sheet), on, ...desk && { tools: stageTools() },
       })
       if (phase !== 'starting') { await opened.close(); return state() }
       session = opened
@@ -750,7 +764,7 @@ export function createShow(ctx, config, directory, { open = openSession, openGam
 
   /** 主人在控制台上手动换表情、做动作 */
   function cue(name) {
-    if (name !== '平常' && !model?.cues.includes(name)) throw new Error('模型没有这个表情或动作。')
+    if (name !== '平常' && !cuesNow().includes(name)) throw new Error('模型没有这个表情或动作。')
     broadcast('cue', { name })
     return state()
   }
@@ -851,12 +865,14 @@ export function createShow(ctx, config, directory, { open = openSession, openGam
       layout, stage: live(), attached, apart: apartUsually, home: desk !== undefined, sealable, sheet: { text: sheetNow(), writing: drafting !== undefined, error: sheetError }, recapping: recapping !== undefined, noted, wondering, sessionId: session?.id, thinking: thinking !== undefined,
       handoff: existsSync(handoffFile) ? readFileSync(handoffFile, 'utf8') : '',
       pending: director?.pending ?? 0, backlog: voice?.backlog ?? 0,
-      count: { ...director?.count, ...voice?.count }, tts: voice?.stats, recent, bili: bili.state(), silencer: silencer.state(), relay, game: { ...game.state(), kind: playing, name: GAMES[playing].name }, games: Object.entries(GAMES).map(([id, { name }]) => ({ id, name })), model: { cues: model?.cues ?? [], error: modelError },
+      count: { ...director?.count, ...voice?.count }, tts: voice?.stats, recent, bili: bili.state(), silencer: silencer.state(), relay, game: { ...game.state(), kind: playing, name: GAMES[playing].name }, games: Object.entries(GAMES).map(([id, { name }]) => ({ id, name })), model: { looks: looks.state(), cues: cuesNow(), error: troubles() },
     }
   }
 
   return {
-    key, relayKey, controlKey, archive, desk, cues: model?.cues ?? [], look: model?.info,
+    key, relayKey, controlKey, archive, desk, looks,
+    get cues() { return cuesNow() },
+    get look() { return looks.model?.info },
     get phase() { return phase },
     segment, tell, speak, wrapUp, unblock, setPrice,
     saveRundown(list) { rundown.save(list); return state() },
@@ -867,14 +883,19 @@ export function createShow(ctx, config, directory, { open = openSession, openGam
     join(send, preview) {
       const s = { send, preview }
       stages.add(s)
-      send('hello', { phase, layout, model: model?.info })
+      greet(s)
       if (voice?.current) send('line', voice.current)
-      return () => stages.delete(s)
+      return () => {
+        stages.delete(s)
+        if (![...stages].some(x => x.preview === preview)) delete undrawn[preview ? 'preview' : 'live'] // 页面都关了，那句报错也过时了
+      }
     },
+    /** 舞台页说模型画出来没有。why 是没画出来的原因，画出来了就没有。里面常有舞台页的网址，钥匙在网址里，只留文件名 */
+    drawn(preview, why) { undrawn[preview ? 'preview' : 'live'] = clean(String(why ?? '').replace(/\S*\/stage\/[^/\s]*\//g, ''), 200) || undefined },
     portFailed(why) { portError = why },
     get portError() { return portError },
-    asset: path => model?.file(path),
-    lib: name => model && LIBS.includes(name) ? { type: 'text/javascript; charset=utf-8', body: readFileSync(join(libDir, name)) } : undefined,
+    asset: path => looks.model?.file(path),
+    lib: name => looks.model && LIBS.includes(name) ? { type: 'text/javascript; charset=utf-8', body: readFileSync(join(looks.libDir, name)) } : undefined,
     line: id => voice?.find(id),
     ended: id => voice?.ended(id),
   }

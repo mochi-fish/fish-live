@@ -1,13 +1,15 @@
+import { createHash } from 'node:crypto'
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 // Live2D 模型：在本机找到文件，整理出她能用的表情和动作。画在舞台页里（ui/live2d.js）。
 
-/** 三个网页组件不进仓库，用 live2d-setup.mjs 下到 $DSH_HOME/fish-live/live2d/。 */
+/** 三个网页组件不进仓库，用 live2d-setup.mjs 或控制台上的按钮下到 $DSH_HOME/fish-live/live2d/。 */
 export const LIBS = ['live2dcubismcore.min.js', 'pixi.min.js', 'cubism.min.js']
+export const missingLibs = dir => LIBS.filter(f => !existsSync(join(dir, f)))
 
-const TYPES = { '.json': 'application/json', '.moc3': 'application/octet-stream', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp' }
+export const TYPES = { '.json': 'application/json', '.moc3': 'application/octet-stream', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp' }
 /**
  * 很多模型不带表情文件。Live2D 的标准参数名是通用的，拿它们拼几个，模型没有的参数就不写。
  * face 一直保持到换下一个，写了 hold（毫秒）就到时自己收回来；move 是 [毫秒, 参数] 的关键帧，加在原来的姿势上，做完就没了。
@@ -34,15 +36,18 @@ function walk(dir, depth = 3) {
     return e.isDirectory() ? (depth ? walk(path, depth - 1) : []) : [path]
   })
 }
-const json = file => JSON.parse(readFileSync(file, 'utf8').replace(/^\uFEFF/, ''))
+function json(file) {
+  try { return JSON.parse(readFileSync(file, 'utf8').replace(/^\uFEFF/, '')) } catch (err) { throw new Error(`${basename(file)} 读不懂：${err.message}`) }
+}
 
 /**
  * config：{ model: 文件夹或 .model3.json, cues: { 标记名: 文件名、预设名，或 {face}/{move} }, scale, x, y }。
  * 返回 { cues, info, file(路径) }；cues 是标记名，info 给舞台页，file 按网址里的路径找文件。
+ * libDir 不给就不看组件在不在：导入时先看模型本身对不对。
  */
 export function loadModel(config, libDir) {
-  const missing = LIBS.filter(f => !existsSync(join(libDir, f)))
-  if (missing.length) throw new Error('缺网页组件：' + missing.join('、') + `。在终端里跑一次：node "${fileURLToPath(new URL('live2d-setup.mjs', import.meta.url))}"，再重启 DSH。没装 Node 的要先装。`)
+  const missing = libDir ? missingLibs(libDir) : []
+  if (missing.length) throw new Error('缺网页组件：' + missing.join('、') + `。在控制台「舞台和形象」里点「接受许可，下载组件」。那边下不了的，在终端里跑：node "${fileURLToPath(new URL('live2d-setup.mjs', import.meta.url))}"，下好以后开着控制台，会自己换上。`)
   let main = config.model
   if (!existsSync(main)) throw new Error('找不到模型。')
   if (statSync(main).isDirectory()) {
@@ -55,6 +60,10 @@ export function loadModel(config, libDir) {
   const url = f => relative(dir, f).split(sep).join('/')
   const model = json(main)
   const refs = model.FileReferences
+  if (!refs?.Moc || !Array.isArray(refs.Textures)) throw new Error(`${basename(main)} 里没写模型文件是哪个，要 Cubism 3 以上导出的。`)
+  // 少了哪个先说清楚，不然要等舞台页去画才知道
+  const lost = [refs.Moc, ...refs.Textures].filter(f => !existsSync(join(dir, f)))
+  if (lost.length) throw new Error('模型缺文件：' + lost.join('、'))
 
   // VTube Studio 的模型常常不在 model3.json 里登记表情和动作，直接看文件夹里有什么
   const idle = files.filter(f => f.endsWith('.vtube.json')).map(f => json(f).FileReferences?.IdleAnimation).find(Boolean)
@@ -97,6 +106,7 @@ export function loadModel(config, libDir) {
   return {
     cues: Object.keys(cues),
     info: {
+      id: createHash('sha256').update(dir).digest('hex').slice(0, 12), // 舞台页靠它看出换了一个
       model: 'model/' + encodeURIComponent(basename(main)), cues,
       eyes: orElse(group('EyeBlink'), ['ParamEyeLOpen', 'ParamEyeROpen']), mouth: orElse(group('LipSync'), ['ParamMouthOpenY']),
       scale: config.scale ?? 1, x: config.x ?? 0, y: config.y ?? 0,

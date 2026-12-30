@@ -68,10 +68,9 @@ export function apply(ctx, config) {
     const show = createShow(inner, config, directory, { engaged: () => call?.key !== undefined && call.phase !== 'off' })
     inner.effect(() => () => show.close(), 'fish-live')
     if (config?.call) {
-      const { desk, cues, look } = show
       try {
         call = createCall(inner, { ...config.call, tts: { ...ttsOf(config.tts), ...given(config.call.tts) } }, join(home, 'fish-call'), {
-          desk, look: { cues, info: look }, busy: () => show.phase === 'off' ? undefined : '正在直播，下播了再打。',
+          desk: show.desk, look: { get cues() { return show.cues }, get info() { return show.look } }, busy: () => show.phase === 'off' ? undefined : '正在直播，下播了再打。',
         })
         inner.effect(() => () => call.close(), 'fish-call')
         const handler = callHandler(call, show)

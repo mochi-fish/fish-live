@@ -180,7 +180,7 @@ dsh plugin --profile <你的 profile> add @mochi-fish/fish-live
 | [B 站弹幕](docs/danmaku.md) | 用弹幕姬转（推荐）或直接连、真正的禁言 |
 | [声音](docs/voice.md) | Breeze 和 OpenAI 格式的语音服务、重试、攒多少再放 |
 | [要开着的东西，交给插件开](docs/services.md) | `services` 的写法：语音隧道、OBS、弹幕姬、游戏 |
-| [Live2D 模型](docs/live2d.md) | 下载组件、表情和动作、自己写标记 |
+| [Live2D 模型](docs/live2d.md) | 导入模型、表情和动作、自己写标记 |
 | [玩 Minecraft](docs/minecraft.md)、[玩 RimWorld](docs/rimworld.md) | 装 mod、怎么玩起来的、已知的脾气 |
 | [和她打电话](docs/call.md) | 装听写、配置、怎么插嘴、通话单和记录、要等多久 |
 | [别的配置和文件](docs/config.md) | 人设、敏感词、攒弹幕的节奏，哪些文件里有明文钥匙 |

@@ -246,16 +246,18 @@ $('mics').onchange = async () => {
   draw()
 }
 
-let asked = false
+let asked // 这一页用的是哪个模型
 function update(next) {
+  // 换了形象：没在打的时候整页重开
+  if (asked !== undefined && next.phase === 'off' && next.model?.id !== asked) return location.reload()
   const before = state.phase
   state = next
   complain(next.error)
   if (next.phase === 'live' && before !== 'live') mic?.mute(muted)
   if (next.phase === 'off' && before !== 'off') clicked = performance.now()
   if (next.phase === 'off' ? before !== 'off' : !next.mine) { player.halt(); deafen() }
-  if (next.model && !asked) {
-    asked = true
+  if (next.model && asked === undefined) {
+    asked = next.model.id
     const script = document.createElement('script')
     script.src = base + 'live2d.js'
     script.onload = () => {

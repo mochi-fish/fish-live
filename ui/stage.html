@@ -141,14 +141,20 @@ on('stop', player.halt)
 on('thinking', ({ on }) => { document.body.classList.toggle('thinking', on); model?.think(on) })
 on('cue', ({ name }) => act([name]))
 if (!edit) on('layout', arrange)
-let asked = false
+let dressed // 这一页打开时用的是哪个模型
+/** 模型画出来没有，告诉控制台。画不出来时这里只剩画的鱼，看不出为什么 */
+const report = why => { fetch(base + 'drawn' + (preview ? '?preview' : ''), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ why }) }).catch(() => { /* DSH 关了，回来以后会重连 */ }) }
 on('hello', ({ model: info, layout: saved }) => {
+  // 换了形象：整页重开最干净，画布、贴图都不留
+  const look = JSON.stringify(info ?? null)
+  if (dressed !== undefined && dressed !== look) return location.reload()
+  const again = dressed !== undefined
+  dressed = look
   if (saved && !edit) arrange(saved)
-  if (!info || asked) return
-  asked = true
+  if (!info || again) return
   const script = document.createElement('script')
   script.src = base + 'live2d.js'
-  script.onload = () => { model = window.startModel(base, info, () => player.open); if (layout) model.arrange(roomOf(layout)) }
+  script.onload = () => { model = window.startModel(base, info, () => player.open, report); if (layout) model.arrange(roomOf(layout)) }
   document.head.append(script)
 })
 on('hide', ({ user }) => { for (const row of [...$('chat').children]) if (row.firstChild.textContent === user) row.remove() })

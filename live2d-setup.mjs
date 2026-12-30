@@ -1,10 +1,11 @@
 import { createHash } from 'node:crypto'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, realpathSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { gunzipSync } from 'node:zlib'
 
-// 下载 Live2D 要的三个网页组件：node live2d-setup.mjs
+// 下载 Live2D 要的三个网页组件：控制台上点「下载组件」，或者 node live2d-setup.mjs
 // Cubism Core 是 Live2D 的专有软件，只能从官网下，用它要接受 Live2D 的许可：
 // https://www.live2d.com/eula/live2d-proprietary-software-license-agreement_en.html
 // 官网只有「最新版」一个地址，所以那一个没法核对 sha256。
@@ -16,7 +17,7 @@ const npm = [
 const CORE = 'https://cubism.live2d.com/sdk-web/cubismcore/live2dcubismcore.min.js'
 
 async function get(url) {
-  const res = await fetch(url)
+  const res = await fetch(url, { signal: AbortSignal.timeout(180_000) })
   if (!res.ok) throw new Error(`${url} 回了 ${res.status}`)
   return Buffer.from(await res.arrayBuffer())
 }
@@ -31,16 +32,30 @@ function untar(tar, name) {
   throw new Error('包里没有 ' + name)
 }
 
-const dir = join(process.env.DSH_HOME || join(homedir(), '.dsh'), 'fish-live', 'live2d')
-mkdirSync(dir, { recursive: true, mode: 0o700 })
-for (const [name, url, want] of npm) {
-  const file = untar(gunzipSync(await get(url)), 'package/dist/' + name)
-  if (createHash('sha256').update(file).digest('hex') !== want) throw new Error(name + ' 的 sha256 对不上，没有保存。')
-  writeFileSync(join(dir, name), file)
-  console.log('好了：' + name)
+/** 都下好、核对过，才往 dir 里写。say 每写好一个叫一次；parts、take 只给测试换 */
+export async function download(dir, { say = () => {}, parts = npm, take = get } = {}) {
+  const ready = []
+  for (const [name, url, want] of parts) {
+    const file = untar(gunzipSync(await take(url)), 'package/dist/' + name)
+    if (createHash('sha256').update(file).digest('hex') !== want) throw new Error(name + ' 的 sha256 对不上，没有保存。')
+    ready.push([name, file])
+  }
+  const core = await take(CORE)
+  if (!core.includes('Live2DCubismCore')) throw new Error('下到的不是 Cubism Core，没有保存。')
+  ready.push(['live2dcubismcore.min.js', core])
+  mkdirSync(dir, { recursive: true, mode: 0o700 })
+  for (const [name, file] of ready) {
+    writeFileSync(join(dir, name), file)
+    say(name)
+  }
 }
-const core = await get(CORE)
-if (!core.includes('Live2DCubismCore')) throw new Error('下到的不是 Cubism Core，没有保存。')
-writeFileSync(join(dir, 'live2dcubismcore.min.js'), core)
-console.log('好了：live2dcubismcore.min.js')
-console.log('放在 ' + dir)
+
+/** 是不是直接跑的这个文件。装在 pnpm 里的路径是链接，两边都还原了再比；被插件引进来时，argv[1] 不一定是个文件 */
+function direct() {
+  try { return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url)) } catch { return false }
+}
+if (direct()) {
+  const dir = join(process.env.DSH_HOME || join(homedir(), '.dsh'), 'fish-live', 'live2d')
+  await download(dir, { say: name => console.log('好了：' + name) })
+  console.log('放在 ' + dir)
+}
