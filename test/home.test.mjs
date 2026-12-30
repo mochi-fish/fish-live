@@ -9,6 +9,7 @@ import { SAY } from '../attach.mjs'
 import { answerText, carryText, checkRecap, guestsOf, linesText, peekText, recapText, sheetDiff } from '../home.mjs'
 import { openSession } from '../session.mjs'
 import { ASK, createShow } from '../show.mjs'
+import { splitter } from '../text.mjs'
 import { mockClaudeBridge } from './mock-claudebridge.mjs'
 
 const until = async (ok, what) => {
@@ -42,6 +43,15 @@ test('场记：答应过的要对得上她念过的原话', () => {
   for (const bad of ['- 没有显卡就送一张', '- 没有了 ←「送你一张显卡」']) assert.equal(checkRecap('答应过的：\n' + bad, said).dropped, 1, bad)
   assert.match(linesText(['一', '二']), /- 一\n- 二$/)
   assert.ok(linesText(Array.from({ length: 2000 }, (_, i) => '这是第' + i + '句话')).length < 6000)
+})
+
+test('场记：她照抄的原话里带着没念出来的动作、颜文字、网址，也对得上', () => {
+  const said = []
+  const wrote = ['好呀（鞠躬），下周三晚上我一定给你唱那首歌！', '说定了（比心）周六带大家去打末影龙！', '攻略我明天放到 https://example.com/a/b 上面！', '每个人画一张小鱼(｡･ω･｡)ﾉ♡ 说到做到！']
+  for (const text of wrote) { const s = splitter({ min: 12, max: 600 }, line => said.push(line)); s.push(text); s.end() }
+  assert.equal(checkRecap('答应过的：\n' + wrote.map(text => `- 一件事 ←「${text}」`).join('\n'), said).dropped, 0)
+  // 只有动作、没有话的，还是对不上
+  assert.equal(checkRecap('答应过的：\n- 送花 ←「（鞠躬）送你们一束花」', said).dropped, 1)
 })
 
 test('开播单动了哪儿，场记该提到谁', () => {
@@ -119,6 +129,18 @@ function build(t, h, s, dir = temp(t), config = {}) {
   return show
 }
 const answers = text => text.includes('动了几处') ? '看过了，我是大肥鱼。' : text.includes('写给那边的自己') ? '我是大肥鱼。上次答应唱歌。' : text.includes('来问你') ? '她喜欢蓝色。' : '记下了，玩得很开心。'
+
+test('另开会话：只写了个动作就去问平时的自己，带的那句照样先念', async t => {
+  const s = stage()
+  s.open = (open => async (ctx, o) => {
+    const stage = await open(ctx, o)
+    return { ...stage, async say(turn, text) { s.said.push(text); o.on.text(turn, '（想了想）'); if (s.said.length === 1) s.use(ASK, { say: '等下我翻翻。', question: '甲喜欢什么颜色' }); o.on.end(turn, 'completed') } }
+  })(s.open)
+  const show = build(t, host(answers), s)
+  await show.start({ handoff: '聊颜色' })
+  await until(() => show.archive.live?.entries.some(e => e.type === 'say'), '念出来')
+  assert.equal(show.archive.live.entries.find(e => e.type === 'say').text, '等下我翻翻。')
+})
 
 test('另开会话：她自己写开播单，播着问本体，下播把场记交回去', async t => {
   const h = host(answers)

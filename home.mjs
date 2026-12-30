@@ -1,4 +1,5 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { speakable } from './speech.mjs'
 import { MUTED, squash } from './text.mjs'
 
 // 另开会话播的时候，直播那条会话（现场）和她平时那条大会话（本体）之间递的几样东西：
@@ -89,9 +90,11 @@ export function checkRecap(text, said) {
     if (/^[#*\s]*答应过的/.test(line)) { promises = true; return true }
     if (/^[#*\s]*(?:做了什么|认识了谁|没做完的|没想起来的)/.test(line)) promises = false
     if (!promises || !line.trim() || !line.includes('←') && NONE.test(line)) return true
-    const quote = squash(PROMISE.exec(line.trim())?.[1] ?? '')
+    // 她照抄的是自己写的，里面可能有没念出来的动作、网址，照念之前那样收拾一遍再对
+    const quote = PROMISE.exec(line.trim())?.[1] ?? ''
+    const spoken = speakable(quote, { state: { line: false, list: 0 } }).text
     // 太短的「好呀」到处都是，对上了也说明不了什么
-    if (quote.length >= 4 && all.includes(quote)) return true
+    if ([quote, spoken].map(squash).some(q => q.length >= 4 && all.includes(q))) return true
     dropped++
     return false
   })

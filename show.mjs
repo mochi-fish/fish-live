@@ -238,7 +238,7 @@ export function createShow(ctx, config, directory, { open = openSession, openGam
   }
 
   const on = {
-    text(t, delta) { if (thinking?.turn !== t || phase !== 'live') return; thinking.said ||= delta.trim() !== ''; thinking.split.push(delta) },
+    text(t, delta) { if (thinking?.turn !== t || phase !== 'live') return; thinking.split.push(delta) },
     speak(t, key) {
       if (phase === 'muted') return MUTED
       if (phase !== 'live') return '现在没在直播。'
@@ -382,8 +382,8 @@ export function createShow(ctx, config, directory, { open = openSession, openGam
         question: { type: 'string', description: '要问什么，一句话' },
       }, required: ['say', 'question'], additionalProperties: false },
       run({ say, question }) {
-        // 她常常不先说话就直接来问，那样观众要干等一轮。让她在这里带一句
-        if (say && !thinking?.said) thinking?.split.push(String(say))
+        // 她常常不先说话就直接来问，那样观众要干等一轮。让她在这里带一句。只写了「（想了想）」的也算没说
+        if (say && thinking?.split.mute) thinking.split.push(String(say))
         return wonder(clean(question, 300))
       },
     },

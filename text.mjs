@@ -131,6 +131,8 @@ export function splitter({ min, max, first = min, ...how }, emit, order = () => 
     }
   }
   return {
+    /** 写到现在，一句要念的都没有：什么都没写，或者只写了动作、标记 */
+    get mute() { return !used && !done && !/[\p{L}\p{N}]/u.test(speakable(buffer, { ...how, state: { ...state } }).text) },
     push(delta) {
       raw = (raw + delta).replace(ORDER, (_, text) => { order(text.trim()); return '' })
       const open = raw.search(ORDER_OPEN)

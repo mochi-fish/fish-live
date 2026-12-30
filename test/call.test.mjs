@@ -169,6 +169,17 @@ test('只叫停：住口，不接话；下次说话时她知道', async t => {
   assert.equal(w.said.length, 2)
 })
 
+test('只写了个动作就去问平时的自己：带的那句照样先念', async t => {
+  const w = build(t, { answer: text => text.includes('来找你') ? new Promise(() => {}) : '我是大肥鱼。' })
+  await w.dial()
+  w.played()
+  await w.talk('上次说的那本书叫什么')
+  w.say('（歪着头想了想）')
+  w.use(ASK, { say: '等下，我想想。', question: '上次聊的书名' })
+  w.end()
+  await w.line('等下，我想想。')
+})
+
 test('叫停以后答案回来了：也不开口，等主人说话，或者等到下一次提醒', async t => {
   let answer
   const w = build(t, { config: { pace: { idleMs: [600] } }, answer: text => text.includes('来找你') ? new Promise(r => { answer = r }) : '我是大肥鱼。' })

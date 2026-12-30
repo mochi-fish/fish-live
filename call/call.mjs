@@ -386,7 +386,7 @@ export function createCall(ctx, config, directory, { desk, look = { cues: [] }, 
         question: { type: 'string', description: '要问什么、要做什么，一两句话写完整' },
       }, required: ['say', 'question'], additionalProperties: false },
       run({ say, question }) {
-        if (say && !mine.thinking?.said.trim()) mine.thinking?.split.push(String(say))
+        if (say && mine.thinking?.split.mute) mine.thinking.split.push(String(say))
         return wonder(mine, clean(question, 500))
       },
     },
