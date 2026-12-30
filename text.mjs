@@ -44,10 +44,23 @@ const END = /[。！？!?…\n]/
 const ORDER = /[[【]\s*游戏\s*[:：]([^\]】\n]{0,200})[\]】]/g
 const ORDER_OPEN = /[[【](?:\s*(?:游(?:戏\s*(?:[:：][^\]】\n]{0,200})?)?)?)$/
 const TAIL = /[。！？!?…”’」』）)\s]/
+// 一口气说到这么长还没有句号，就在逗号那里断开。中文、日文一个字算 3，英文字母、数、标点算 1，念起来差不多长
+const LONG = 90
+const wide = c => /[\u2e80-\uffef]/.test(c) ? 3 : 1
+
+/** 英文的句号：后面隔着空格，再起一个大写开头的新句子。「Moon River. 我小时候」「Mr. Smith」「5 p.m. We」「1. First」都不算。是就返回新句子从哪儿起，说不准的返回 undefined */
+function fullStop(text, i, last) {
+  const [, word] = /(?:^|[\s“"'(])([\w'’-]+)$/.exec(text.slice(Math.max(0, i - 30), i)) ?? []
+  if (!word || word.length < 2 || /^(?:\d\d|Mr|Mrs|Ms|Dr|St|Jr|Sr|vs|Prof|Inc|Ltd|Co|Fig|Vol|Gen|Sgt|Capt|Lt|Col|Rev|Mt|Ft)$/.test(word)) return false
+  const [space] = /^[”"’')]*[^\S\n]*/.exec(text.slice(i + 1))
+  const next = text[i + 1 + space.length]
+  if (next === undefined) return last ? false : undefined
+  return /\s$/.test(space) && /[A-Z“"'(]/.test(next) && i + 1 + space.length
+}
 
 /**
  * 边生成边切句，emit(句子, [标记])。凑够 min 个字才切，太碎的话声音会一顿一顿；第一句只要 first 个，早点出声；
- * 整轮最多 max 个字，到了就停在上一个完整的句子，end() 返回后面没切出来的。order(内容) 收她写给游戏那面的话，说满了字数也照收。
+ * 一口气很长还没有句号的，在逗号那里断。整轮最多 max 个字，到了就停在上一个完整的句子，end() 返回后面没切出来的。order(内容) 收她写给游戏那面的话，说满了字数也照收。
  * 句子出来以前去掉不该念的，见 speech.mjs；cues、guess、asis 也是它的。
  */
 export function splitter({ min, max, first = min, ...how }, emit, order = () => {}) {
@@ -82,12 +95,15 @@ export function splitter({ min, max, first = min, ...how }, emit, order = () => 
     used += size
     emit(text, mine)
   }
-  // 看到 buffer 的第几个字了。等下一截来了从这儿接着看，不从头再来
+  // 看到 buffer 的第几个字了，到这儿一共多长，够长以后的头一个逗号。等下一截来了从这儿接着看，不从头再来
   let at = 0
+  let said = 0
+  let comma
   const upTo = end => {
     put(buffer.slice(0, end))
     buffer = buffer.slice(end)
-    at = 0
+    at = said = 0
+    comma = undefined
   }
   const sizeTo = end => [...buffer.slice(0, end).trim()].length
   /** buffer 里能切的都切了。last：后面没有了 */
@@ -96,16 +112,22 @@ export function splitter({ min, max, first = min, ...how }, emit, order = () => 
       // 网址里的问号、颜文字里的句号、括号里说到一半的，都不是断句的地方
       const whole = piece(buffer, at, last)
       if (whole?.more) return
-      if (whole) { at = whole.end; continue }
-      const stop = END.test(buffer[at])
-      let end = at + 1
+      if (whole) { while (at < whole.end) said += wide(buffer[at++]); continue }
+      const c = buffer[at]
+      const stop = END.test(c) ? at + 1 : c === '.' && fullStop(buffer, at, last)
+      if (stop === undefined) return
+      let end = stop || at + 1
       if (stop) {
         while (end < buffer.length && TAIL.test(buffer[end])) end++
         // 句号后面可能还跟着引号，等下一个字来了再切
         if (end === buffer.length) return
         if (sizeTo(end) >= (used ? min : first)) { upTo(end); continue }
       }
+      said += wide(c)
       at = end
+      if (!comma && said >= min * 3 && (/[，；]/.test(c) || /\s/.test(c) && /[,;]/.test(buffer[end - 2] ?? ''))) comma = end
+      // 快到字数上限了就不断：要念就念整句
+      if (comma && said >= LONG && used + sizeTo(end) <= max) upTo(comma)
     }
   }
   return {

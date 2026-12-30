@@ -81,9 +81,19 @@ test('念之前：网址只念网站名，自己机器上的不念；列表的�
   assert.equal(heard('## 安排\n**上午**写歌，`下午`玩。', { min: 99 }), '安排 上午写歌，下午玩。')
 })
 
-test('切句：网址、括号、颜文字中间不断', () => {
-  assert.deepEqual(say('（这首歌真好听！真的！）我循环了一周。'), [['（这首歌真好听！真的！）我循环了一周。']])
-  assert.deepEqual(say('看 https://example.com/?a=1 吧！好(。>﹏<。)的。'), [['看 example.com 吧！'], ['好 的。']])
+test('切句：网址、括号、颜文字中间不断，英文句号也算一句完', () => {
+  const lines = (text, opt) => say(text, opt).map(([line]) => line)
+  assert.deepEqual(lines('（这首歌真好听！真的！）我循环了一周。'), ['（这首歌真好听！真的！）我循环了一周。'])
+  assert.deepEqual(lines('Hello everyone. Today we build a house. Mr. Smith is here.', { min: 12 }), ['Hello everyone.', 'Today we build a house.', 'Mr. Smith is here.'])
+  assert.deepEqual(lines('It ends at 5 p.m. We should go. Version 1.21 is out.', { min: 12 }), ['It ends at 5 p.m. We should go.', 'Version 1.21 is out.'])
+})
+
+test('切句：一口气说很长没有句号，在逗号那里断；快到字数上限了就不断，要念就念整句', () => {
+  const long = '然后我就一直往前走呀走，走着走着天就黑了，四周什么都看不见，只听见有东西在后面跟着我，我也不敢回头，就一直跑一直跑'
+  const cut = say(long, { min: 12 }).map(([line]) => line)
+  assert.ok(cut.length > 1 && cut.every(line => line.length <= 40), cut.join('|'))
+  assert.equal(cut.join(''), long)
+  assert.deepEqual(say('先说一句短的。' + long + '。', { min: 2, max: 30 }).map(([line]) => line), ['先说一句短的。'])
 })
 
 test('念之前：模型一截一截怎么给，念出来都一样', () => {

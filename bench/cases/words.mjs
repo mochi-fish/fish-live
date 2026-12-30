@@ -8,7 +8,7 @@ import { ACTS, FACES, MEANT, MESSY } from '../spoken.mjs'
 // 字面上的功夫：她写的怎么切成一句句去念，弹幕怎么拦，游戏里的话怎么改成能讲的。都是标好答案的小题，不计时。
 
 export const cases = {
-  'words.cuts': { title: '切句：该在哪儿断就在哪儿断', floor: 85 },
+  'words.cuts': { title: '切句：该在哪儿断就在哪儿断', floor: 100 },
   'words.steady': { title: '同一段话不管模型怎么一截一截地给，念出来都一样', floor: 100 },
   'words.silent': { title: '表情标记、派的活、星号井号，没念出来也没弄丢', floor: 100 },
   'words.slips': { title: '她没守规矩写了动作括号、表情符号、网址，没念出来的', floor: 100 },
