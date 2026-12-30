@@ -22,6 +22,9 @@ const app = {
 }
 
 const $ = id => document.getElementById(id)
+// 套在 DSH 侧栏的「大肥鱼」控制台里：左边那列、名字、深浅色都由外面管，这里只剩顶上一条和当前这一页
+const framed = parent !== window && new URLSearchParams(location.search).has('dsh')
+document.body.classList.toggle('framed', framed)
 const links = {}
 for (const [title, names] of GROUPS) {
   $('nav').append(h('div.group', {}, title), ...names.map(n => links[n] = h('a', { href: '#' + n, title: PAGES[n][0], 'aria-label': PAGES[n][0] }, icon(PAGES[n][1]), h('span', {}, PAGES[n][0]))))
@@ -43,7 +46,25 @@ const THEMES = { auto: 'light dark', light: 'light', dark: 'dark' }
 let theme = 'auto'
 try { theme = localStorage.getItem('fish-live-theme') ?? 'auto' } catch { /* 存不了就每次跟系统 */ }
 const paint = () => { document.documentElement.style.colorScheme = THEMES[theme] ?? THEMES.auto }
-paint()
+framed ? follow() : paint()
+/** 颜色跟着外面那个 DSH 走：样式里用到的 --dsw 变量，抄它此刻算好的值。换主题时再抄一遍 */
+function follow() {
+  const outer = parent.document
+  const names = new Set([...document.styleSheets].flatMap(s => [...s.cssRules].map(r => r.cssText)).join('').match(/--dsw-[\w-]+/g))
+  const copy = () => {
+    const { style } = document.documentElement
+    const now = parent.getComputedStyle(outer.body)
+    for (const n of names) style.setProperty(n, now.getPropertyValue(n)) // 外面没有的抄来是空的，等于没写，用这里自己的颜色
+    style.colorScheme = parent.getComputedStyle(outer.documentElement).colorScheme
+  }
+  const watch = new MutationObserver(copy)
+  for (const el of [outer.documentElement, outer.body]) watch.observe(el, { attributes: true })
+  watch.observe(outer.head, { childList: true })
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', copy)
+  // 看的是外面的网页，它比这一页活得久。这一页关了就拆掉，不然外面一直拖着它不放
+  addEventListener('pagehide', e => { if (!e.persisted) watch.disconnect() })
+  copy()
+}
 const themeButton = h('button.ghost', { type: 'button', title: '浅色 / 深色', 'aria-label': '浅色、深色切换', onclick() {
   const dark = getComputedStyle(document.documentElement).colorScheme === 'dark' || theme === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches
   theme = dark ? 'light' : 'dark'
@@ -55,7 +76,13 @@ const light = h('span.phase')
 const flow = h('span.flow')
 const mute = h('button.danger', { type: 'button', onclick: () => app.act(app.state?.phase === 'muted' ? 'resume' : 'mute') }, '闭嘴')
 const errorBar = h('div.errorbar', { role: 'alert', hidden: true })
-$('top').append(h('strong.brand', {}, h('span.fish', { 'aria-hidden': 'true' }, '🐟'), '大肥鱼直播台'), light, flow, h('span.grow'), mute, themeButton)
+// 桌面版的窗口打不开新网页，请插件叫本机的浏览器来开；别处就在眼前这个浏览器里开，登录是现成的
+const away = (action, href, ...kids) => 'dshDesktop' in parent ? h('button', { type: 'button', onclick: () => app.act(action) }, ...kids) : h('a.button', { href, target: '_blank', rel: 'noopener' }, ...kids)
+const dialText = h('span')
+const dial = framed && away('phone', '/fish-call/', icon('phone'), dialText)
+$('top').append(...framed
+  ? [light, flow, h('span.grow'), mute, dial, away('browse', '/fish-live/panel/', icon('out'), h('span', {}, '单独开一个窗口'))]
+  : [h('strong.brand', {}, h('span.fish', { 'aria-hidden': 'true' }, '🐟'), '大肥鱼直播台'), light, flow, h('span.grow'), mute, themeButton])
 $('page').before(errorBar)
 
 let page
@@ -89,6 +116,8 @@ function draw(s) {
   if (s.phone?.phase) dialAt()
   else keyed = plain
   call.hidden = !s.phone?.phase
+  if (dial) dial.hidden = call.hidden
+  dialText.textContent = s.phone?.phase === 'off' ? '打电话' : '正在通话'
   const wrong = [s.error, s.tts?.error, s.game.error, s.bili.error, s.model.error, s.phone?.error].filter(Boolean)
   errorBar.hidden = !wrong.length
   errorBar.textContent = [...new Set(wrong)].join('　')
